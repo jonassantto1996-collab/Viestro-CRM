@@ -2,11 +2,12 @@
 import {useEffect, useRef, useState} from 'react';
 import {FlaskConical, RotateCcw, Send} from 'lucide-react';
 import {toast} from 'sonner';
+import {CAMPOS_PERFIL, rotuloDoCampo} from '@/lib/perfil.mjs';
 
 // Simulador do agente (só o dono da plataforma, em Configurações). Você escreve como cliente e vê
 // o que o agente responderia com a configuração salva da empresa. Nada é enviado nem gravado.
 type Empresa = {id: string; nome: string; temBase: boolean; ligado: boolean; modo: string; modelo: 'rapido' | 'avancado'; etapas: string[]};
-type Sugestao = {resposta: string; precisa_humano: boolean; motivo_humano: string; lead_quente: boolean; intencao: string; etapa?: string; criterios?: string[]; temperatura?: string};
+type Sugestao = {resposta: string; precisa_humano: boolean; motivo_humano: string; lead_quente: boolean; intencao: string; etapa?: string; criterios?: string[]; temperatura?: string; perfil?: Record<string, string>};
 type Msg = {de: 'cliente' | 'empresa'; texto: string; info?: Sugestao; modelo?: string; segundos?: number; fotos?: {nome: string; url: string}[]};
 const NOME_MODELO: Record<string, string> = {rapido: 'Rápido (Haiku)', avancado: 'Avançado (Sonnet)'};
 
@@ -87,6 +88,7 @@ export default function AgentSimulator() {
           {m.info.etapa && <em>Moveria no funil para: {m.info.etapa}</em>}
           {m.info.temperatura && <em className={m.info.temperatura === 'quente' ? 'hot' : ''}>Temperatura: {m.info.temperatura}</em>}
           {!!m.info.criterios?.length && <em>Critérios: {m.info.criterios.join(', ')}</em>}
+          {!!m.info.perfil && Object.keys(m.info.perfil).length > 0 && <em>Perfil: {CAMPOS_PERFIL.filter(c => m.info?.perfil?.[c.key]).map(c => `${c.label}: ${rotuloDoCampo(c.key, m.info?.perfil?.[c.key])}`).join(' · ')}</em>}
           {m.modelo && <em className="muted-tag">{NOME_MODELO[m.modelo] || m.modelo}{m.segundos ? ` · ${String(m.segundos).replace('.', ',')} s` : ''}</em>}
         </div>}
       </div>)}

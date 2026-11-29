@@ -78,7 +78,7 @@ export async function runAgent() {
   const {data: candidatas, error} = await db.rpc('wa_agent_candidates', {p_quiet_seconds: ESPERA_DIGITANDO_S, p_limit: 10});
   if (error) throw error;
   const empresas = new Map<string, any>();
-  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0;
+  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0, perfis = 0;
   for (const c of (candidatas || []) as {conversation_id: string; company_id: string; last_inbound_at: string}[]) {
     // Reserva a conversa para esta mensagem: se outra rodada já está pensando nela, pula (uma chamada à IA só).
     let lidos: string[] = []; // anexos reservados nesta rodada (soltos se a IA falhar)
@@ -166,6 +166,11 @@ export async function runAgent() {
             p_criteria: sugestao.criterios || [], p_temperature: sugestao.temperatura || null});
           if (qualificou) qualificados++;
         }
+        // Perfil do comprador: só o que o cliente disse; o banco nunca mexe no que a equipe preencheu.
+        if (sugestao.perfil && Object.keys(sugestao.perfil).length) {
+          const {data: preencheu} = await db.rpc('wa_agent_profile', {p_conversation: c.conversation_id, p_profile: sugestao.perfil});
+          if (preencheu) perfis++;
+        }
         // Depois de mover no funil, para o resumo e a tarefa já saírem com a etapa nova.
         const quente = Boolean(sugestao.lead_quente || sugestao.temperatura === 'quente');
         // Só empresas com horário da loja ligado (Regtech) passam o lead quente sem o cliente pedir a equipe.
@@ -185,6 +190,6 @@ export async function runAgent() {
       await db.rpc('wa_agent_release', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at}).then(() => null, () => null);
     }
   }
-  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} fotos=${fotosEnviadas}`);
+  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} perfil=${perfis} fotos=${fotosEnviadas}`);
   return {respondidas, equipe};
 }
