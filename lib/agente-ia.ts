@@ -16,8 +16,10 @@ export async function sugerirResposta(entrada: Entrada) {
   // Fotos só no automático (no modo sugestão quem envia é a pessoa da equipe).
   const fotos = entrada.automatico ? modelosComFoto(entrada.agente) : [];
   const anexos = entrada.anexos || [];
-  const {sistema, usuario} = montarPedido({...entrada, fotos, anexos: anexos.length});
-  const ferramenta = ferramentaPara(etapasDoAgente(entrada.agente, entrada.etapas), entrada.criterios || [], fotos, anexos.length);
+  // Perfil do comprador também só no automático (é ele que grava no lead), na mesma chamada.
+  const perfil = !!entrada.automatico;
+  const {sistema, usuario} = montarPedido({...entrada, fotos, anexos: anexos.length, perfil});
+  const ferramenta = ferramentaPara(etapasDoAgente(entrada.agente, entrada.etapas), entrada.criterios || [], fotos, anexos.length, perfil);
   // Modelo da empresa (rápido/avançado); o simulador do dono pode forçar outro para comparar.
   const modelo = entrada.modelo || modeloDoAgente(entrada.agente, process.env.CRM_AGENTE_MODELO);
   const {beta, body} = chamadaDoAgente({modelo, sistema, usuario, ferramenta, anexos});
@@ -38,7 +40,7 @@ export async function sugerirResposta(entrada: Entrada) {
     throw new ErroAgente('A IA não respondeu agora. Tente de novo.');
   }
   const bloco = (d?.content || []).find((b: any) => b.type === 'tool_use' && b.name === ferramenta.name);
-  const sugestao = lerSugestao(bloco?.input, etapasDoAgente(entrada.agente, entrada.etapas), criteriosDoAgente(entrada.criterios), fotos, anexos.length);
+  const sugestao = lerSugestao(bloco?.input, etapasDoAgente(entrada.agente, entrada.etapas), criteriosDoAgente(entrada.criterios), fotos, anexos.length, perfil);
   // Registro sem conteúdo: só modelo e consumo, para acompanhar custo.
   console.log(`[agente] ${entrada.automatico ? 'automatico' : 'sugestao'} modelo=${d?.model || modelo} ok=${!!sugestao} parada=${d?.stop_reason ?? '?'} entrada=${d?.usage?.input_tokens ?? '?'} cache=${d?.usage?.cache_read_input_tokens ?? 0} saida=${d?.usage?.output_tokens ?? '?'} anexos=${anexos.length}`);
   if (!sugestao) throw new ErroAgente('A IA não conseguiu sugerir uma resposta para esta conversa.');

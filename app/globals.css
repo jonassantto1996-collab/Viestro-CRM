@@ -589,3 +589,29 @@ h3+.temp-tag{margin:4px 0 0}
 .remarketing-stats div{background:#0f1c2e;border:1px solid #1d2c40;border-radius:10px;padding:10px 12px;display:grid;gap:2px}
 .remarketing-stats b{font-size:20px;color:#e6eefa}
 .remarketing-stats span{font-size:12px;color:#8ea2bd}
+
+/* Perfil do comprador (card do lead), venda fechada e Perfil dos compradores */
+.buyer-profile .profile-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.buyer-profile .profile-grid .wide{grid-column:1/-1}
+.buyer-profile .field>span{display:flex;align-items:center;gap:6px}
+.buyer-profile p svg{display:inline;vertical-align:-1px}
+.by-agent{display:inline-flex;align-items:center;gap:3px;font-size:10.5px!important;color:#8fd3bb!important;border:1px solid #2c5a4c;border-radius:999px;padding:0 6px}
+.notice.warn{background:#2a2414;border-color:#6b5a2a;color:#f1d79a}
+.ganho-aviso{margin-bottom:0}
+.buyer-filter{flex-wrap:wrap;gap:12px}
+.buyer-filter .filter-left{flex-wrap:wrap}
+.buyer-filter input[type=date]{width:auto;padding:6px 8px;font-size:12px}
+.buyer-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.buyer-rank ul{list-style:none;margin:0;padding:0 22px 16px}
+.buyer-rank li{margin-bottom:13px}
+.buyer-rank li>div:first-child{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:#c3d1e4;margin-bottom:6px}
+.buyer-rank li>div:first-child span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.buyer-rank li strong{font-weight:600;white-space:nowrap}
+.buyer-rank li strong small{color:#7f97b5;font-weight:400;margin-left:4px}
+.buyer-rank li>small{display:block;color:#7c93b0;font-size:11px;margin-top:4px}
+.buyer-rank li.is-empty>div:first-child{color:#7c90aa}
+.buyer-rank li.is-empty .funnel-track span{background:#3a4f6b!important}
+.buyer-none{padding:0 22px 20px}
+.buyer-foot{margin:18px 2px 0;line-height:1.6}
+@media(max-width:1100px){.buyer-grid{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.buyer-grid{grid-template-columns:1fr}.buyer-profile .profile-grid{grid-template-columns:1fr}.buyer-filter .heading-actions{flex-wrap:wrap}.buyer-filter .heading-actions .button{flex:1}}
