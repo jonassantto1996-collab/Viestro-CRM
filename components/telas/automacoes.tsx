@@ -1,0 +1,34 @@
+'use client';
+// Automações: canais, entrada de leads e integrações.
+// Saiu de app/page.tsx sem mudar o JSX: recebe da página o estado e as funções que usa.
+import {useEffect,useState} from 'react';
+import {LayoutDashboard,Users,Columns3,Megaphone,ListTodo,Workflow,Settings,ArrowUpRight,ArrowRight,Plus,Search,Download,ChevronRight,Target,MousePointer2,TrendingUp,Wallet,CalendarDays,SlidersHorizontal,Check,LogOut,Link2,ShieldCheck,Building2,Mail,Phone,Flame,Clock,CheckCircle2,BookOpen,MoveRight,Copy,LockKeyhole,MessageCircle} from 'lucide-react';
+import {SidebarProvider,Sidebar,SidebarHeader,SidebarContent,SidebarGroup,SidebarGroupLabel,SidebarMenu,SidebarMenuItem,SidebarFooter,SidebarInset,SidebarTrigger} from '@/components/ui/sidebar';
+import {Select,SelectTrigger,SelectValue,SelectContent,SelectItem} from '@/components/ui/select';
+import {Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription} from '@/components/ui/dialog';
+import {Sheet,SheetContent,SheetHeader,SheetTitle,SheetDescription} from '@/components/ui/sheet';
+import {Switch} from '@/components/ui/switch';
+import {Checkbox} from '@/components/ui/checkbox';
+import {Table,TableHeader,TableBody,TableRow,TableHead,TableCell} from '@/components/ui/table';
+import {Toaster} from '@/components/ui/sonner';
+import {toast} from 'sonner';
+import {useAlertasDeLead,AtivarAvisos,type Alerta} from '@/components/lead-alerts';
+import {AvisosDosNumeros,type AvisoNumero} from '@/components/numero-avisos';
+import {AreaChart,Area,XAxis,YAxis,CartesianGrid,Tooltip,ResponsiveContainer} from 'recharts';
+import WhatsAppInbox from '@/components/whatsapp-inbox';
+import PasswordInput from '@/components/password-input';
+import CountUp from '@/components/count-up';
+import Finance from '@/components/finance';
+import WhatsAppMetrics from '@/components/whatsapp-metrics';
+import InstallApp from '@/components/install-app';
+import LoginScreen,{SemAcesso} from '@/components/login-screen';
+import SuperadminPanel from '@/components/superadmin-panel';
+import {downloadCsv,sheetDate} from '@/lib/export';
+import {MenuLink,money,day,date,Pick,Field,Brand,Empty} from '@/components/crm-ui';
+import SettingsView from '@/components/settings-view';
+import LeadProfile from '@/components/lead-profile';
+import BuyerProfile from '@/components/buyer-profile';
+import {COLUNAS_PERFIL,celulasPerfil} from '@/lib/compradores.mjs';
+import {precisaPerguntarGanho,aplicarGanho,avisoDoGanho,AVISO_GANHO} from '@/lib/ganho.mjs';
+
+export default function AutomacoesView(props:any){const {admin,api,data,demo,hook,saveSettings,setHook,setPage,settings}=props;return <><><div className="automation-grid">{['instagram','whatsapp'].map(provider=>{const ch=data.channels?.find((c:any)=>c.provider===provider);return <section className="panel automation-card" key={provider}><h2>{provider==='instagram'?'Instagram':'WhatsApp Business'}</h2><span className="badge">{ch?.enabled?'Recepção configurada':'Conexão pendente'}</span><p>{ch?.enabled?ch.label:'Autorize a conta empresarial na Meta para receber contatos neste funil.'}</p><p className="muted">{provider==='whatsapp'?'Conversas organizadas na aba WhatsApp. O lead é criado com um clique, sem respostas automáticas.':'Mensagens recebidas geram leads e tarefas. O MVP não envia respostas automáticas.'}</p>{provider==='whatsapp'&&ch?.enabled&&<button className="text-link channel-open" onClick={()=>setPage('WhatsApp')}>Abrir conversas <ArrowRight size={15}/></button>}</section>})}</div>{!demo&&<section className="panel settings-panel"><h2>Últimas entradas da fila</h2>{data.jobs?.length?data.jobs.map((j:any)=><div className="member" key={j.id}><span>{new Date(j.created_at).toLocaleString('pt-BR')}</span><span className="badge">{({pending:'Aguardando',running:'Processando',done:'Concluída',failed:'Revisar'} as any)[j.status]}</span><small>{j.attempts} tentativa(s)</small></div>):<p>Nenhuma entrada externa recebida.</p>}</section>}<div className="section-caption"><span className="badge">AUTOMAÇÕES INTERNAS</span><p>As regras são executadas ao cadastrar ou atualizar um lead.</p></div><div className="automation-grid">{[['followup','Nenhum lead sem retorno','Quando um lead entrar','Criar uma tarefa de primeiro contato para o dia seguinte',ListTodo],['qualify','Qualificação com direção','Ao atualizar a avaliação do lead',`Mover para Qualificado ao atingir ${settings.threshold} pontos`,Target]].map(([key,title,trigger,action,Icon]:any)=><section className="panel automation-card" key={key}><div className="automation-top"><div className="automation-icon"><Icon size={22}/></div><Switch aria-label={title} disabled={!admin} checked={settings[key]} onCheckedChange={v=>saveSettings({...settings,[key]:v})}/></div><h2>{title}</h2><p className={settings[key]?'active-text':'muted'}>{settings[key]?'Regra ativa':'Regra pausada'}</p><div className="flow-step"><span>QUANDO</span>{trigger}</div><div className="flow-line"/><div className="flow-step"><span>ENTÃO</span>{action}</div></section>)}</div><section className="panel integration"><div className="panel-heading"><div><h2>Receba leads das suas ferramentas</h2><p>Conecte formulários, n8n ou Make pela entrada autenticada de leads.</p></div><Link2 size={22}/></div><div className="integration-body"><p>A integração recebe nome, telefone ou e-mail, origem e parâmetros UTM. A geração de um novo token invalida o anterior. Mantenha o token somente no servidor da ferramenta conectada.</p><button className="button secondary" disabled={!admin} onClick={async()=>{if(demo){toast.info('Entre na sua empresa para gerar uma integração real.');return}try{const r=await api({action:'hook'});setHook(r.token)}catch(e:any){toast.error(e.message)}}}><Link2 size={16}/>Gerar token de integração</button>{hook&&<div className="hook-result"><p>Copie agora: o token só é exibido nesta sessão.</p><code>{hook}</code><button className="button secondary" onClick={()=>navigator.clipboard.writeText(hook).then(()=>toast.success('Token copiado')).catch(()=>toast.error('Selecione e copie o token manualmente'))}><Copy size={14}/>Copiar</button></div>}<details><summary>Ver instruções da integração</summary><pre>{`POST ${typeof window!=='undefined'?window.location.origin:''}/api/capture\nAuthorization: Bearer SEU_TOKEN\nContent-Type: application/json\nIdempotency-Key: ID_UNICO_DA_ENTRADA\n\n{\n  "name": "Nome do contato",\n  "phone": "5594999999999",\n  "utm_source": "Meta Ads",\n  "utm_medium": "paid_social",\n  "utm_campaign": "captacao-setembro"\n}`}</pre><p>Envie a mesma Idempotency-Key ao repetir uma tentativa. A resposta 202 confirma que o evento foi salvo na fila. A integração depende da configuração do servidor.</p></details></div></section><div className="notice"><span>Envios automáticos de WhatsApp e sincronização de anúncios dependem de integrações externas. Este MVP cria tarefas e qualifica leads automaticamente; não envia mensagens.</span></div></></>}
