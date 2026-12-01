@@ -1,6 +1,17 @@
 -- Testes de isolamento e integridade do Messaging Hub.
 -- Roda numa transação e desfaz tudo no final (rollback). Nunca usa dados reais.
 begin;
+-- Empresa de teste: o cadastro aberto acabou (20261201120000), então os testes criam a empresa e o admin direto.
+create function pg_temp.crm_bootstrap(p_name text, p_company text, p_niche text) returns uuid language plpgsql security definer set search_path = '' as $fx$
+declare tid uuid; em text;
+begin
+  select company_id into tid from public.crm_members where user_id = auth.uid();
+  if tid is not null then return tid; end if;
+  select email into em from auth.users where id = auth.uid();
+  insert into public.crm_companies(name, niche) values (p_company, p_niche) returning id into tid;
+  insert into public.crm_members values (auth.uid(), tid, p_name, em, 'admin');
+  return tid;
+end $fx$;
 
 insert into auth.users(id,email,email_confirmed_at) values
  ('aaaaaaaa-0000-4000-8000-000000000001','hub-admin-a@example.invalid',now()),
@@ -9,9 +20,9 @@ insert into auth.users(id,email,email_confirmed_at) values
 
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin A','Pet Shop A','Pet');
+select pg_temp.crm_bootstrap('Admin A','Pet Shop A','Pet');
 select set_config('request.jwt.claims','{"sub":"bbbbbbbb-0000-4000-8000-000000000002","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin B','Empresa B','Serviços');
+select pg_temp.crm_bootstrap('Admin B','Empresa B','Serviços');
 reset role;
 
 insert into public.crm_members

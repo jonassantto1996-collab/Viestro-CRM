@@ -615,3 +615,27 @@ h3+.temp-tag{margin:4px 0 0}
 .buyer-foot{margin:18px 2px 0;line-height:1.6}
 @media(max-width:1100px){.buyer-grid{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){.buyer-grid{grid-template-columns:1fr}.buyer-profile .profile-grid{grid-template-columns:1fr}.buyer-filter .heading-actions{flex-wrap:wrap}.buyer-filter .heading-actions .button{flex:1}}
+
+/* Login obrigatório e Painel Viestro (superadmin) */
+.login-page{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:radial-gradient(ellipse at 50% 0,#14325a,transparent 60%),#091220}
+.login-card{width:min(100%,420px);display:flex;flex-direction:column;gap:16px;background:#101f33;border:1px solid #2c4566;border-radius:14px;padding:32px 28px;box-shadow:0 20px 60px #0007}
+.login-card .brand{margin-bottom:8px}
+.login-card h1{font-size:24px;letter-spacing:-.5px}
+.login-card .text-link{justify-content:center}
+.login-foot{display:flex;align-items:center;justify-content:center;gap:6px;font-size:12px;color:#7189a7}
+.sa-grid{display:grid;grid-template-columns:1.3fr 1fr;gap:22px}
+.sa-grid h2,.sa-company h2{display:flex;align-items:center;gap:8px}
+.sa-head{display:flex;align-items:center;justify-content:space-between;margin:6px 0 16px}
+.sa-company{margin-bottom:18px}
+.sa-members{list-style:none;margin:0;padding:0 22px 14px}
+.sa-members li{display:grid;grid-template-columns:minmax(0,1fr) 190px auto auto;gap:10px;align-items:center;padding:12px 0;border-top:1px solid #203047}
+.sa-members li strong{display:flex;align-items:center;gap:8px;font-size:14px}
+.sa-members li small{display:block;color:#7c93b0;margin-top:3px;overflow-wrap:anywhere}
+.sa-tag{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;color:#8fd3bb;border:1px solid #2c5a4c;border-radius:999px;padding:0 7px;font-weight:500}
+.sa-password{grid-column:1/-1;display:flex;gap:10px;align-items:center}
+.sa-password .password-input{flex:1}
+.sa-empty{padding:0 22px 18px}
+.button.danger{color:#f0b7be;border-color:#5c3442}
+.sa-tabs{margin-bottom:18px}
+.sa-members .agent-select{font-size:13px;height:38px}
+@media(max-width:900px){.sa-grid{grid-template-columns:1fr}.sa-members li{grid-template-columns:1fr 1fr}.sa-members li>div:first-child{grid-column:1/-1}}

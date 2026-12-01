@@ -1,16 +1,27 @@
 -- Runs entirely inside a transaction; all fixtures are rolled back.
 begin;
+-- Empresa de teste: o cadastro aberto acabou (20261201120000), então os testes criam a empresa e o admin direto.
+create function pg_temp.crm_bootstrap(p_name text, p_company text, p_niche text) returns uuid language plpgsql security definer set search_path = '' as $fx$
+declare tid uuid; em text;
+begin
+  select company_id into tid from public.crm_members where user_id = auth.uid();
+  if tid is not null then return tid; end if;
+  select email into em from auth.users where id = auth.uid();
+  insert into public.crm_companies(name, niche) values (p_company, p_niche) returning id into tid;
+  insert into public.crm_members values (auth.uid(), tid, p_name, em, 'admin');
+  return tid;
+end $fx$;
 insert into auth.users(id,email,email_confirmed_at) values('11111111-1111-4111-8111-111111111111','crm-test-a@example.invalid',now()),('22222222-2222-4222-8222-222222222222','crm-test-b@example.invalid',now()),('33333333-3333-4333-8333-333333333333','crm-test-member@example.invalid',now());
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"11111111-1111-4111-8111-111111111111","role":"authenticated"}',true);
-select public.crm_bootstrap('Teste A','Fixture A','Teste');
+select pg_temp.crm_bootstrap('Teste A','Fixture A','Teste');
 select public.crm_save('leads','{"name":"Lead fixture","value":100,"checks":[true,true,true,false]}');
 do $$ begin
  if (select count(*) from public.crm_records where kind='leads' and data->>'score'='75' and data->>'stage'='Qualificado')<>1 then raise exception 'qualification failed';end if;
  if (select count(*) from public.crm_records where kind='tasks')<>1 then raise exception 'followup failed';end if;
 end $$;
 select set_config('request.jwt.claims','{"sub":"22222222-2222-4222-8222-222222222222","role":"authenticated"}',true);
-select public.crm_bootstrap('Teste B','Fixture B','Teste');
+select pg_temp.crm_bootstrap('Teste B','Fixture B','Teste');
 do $$ begin
  begin perform public.crm_settings('Intruso','Teste','{}');exception when raise_exception then null;end;
  if (select count(*) from public.crm_records)<>0 then raise exception 'tenant leak';end if;

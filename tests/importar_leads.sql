@@ -1,5 +1,16 @@
 -- Testes da importação de leads (crm_import_leads). Tudo roda numa transação e é desfeito no final.
 begin;
+-- Empresa de teste: o cadastro aberto acabou (20261201120000), então os testes criam a empresa e o admin direto.
+create function pg_temp.crm_bootstrap(p_name text, p_company text, p_niche text) returns uuid language plpgsql security definer set search_path = '' as $fx$
+declare tid uuid; em text;
+begin
+  select company_id into tid from public.crm_members where user_id = auth.uid();
+  if tid is not null then return tid; end if;
+  select email into em from auth.users where id = auth.uid();
+  insert into public.crm_companies(name, niche) values (p_company, p_niche) returning id into tid;
+  insert into public.crm_members values (auth.uid(), tid, p_name, em, 'admin');
+  return tid;
+end $fx$;
 
 insert into auth.users(id,email,email_confirmed_at) values
  ('eeeeeeee-0000-4000-8000-0000000000e1','imp-admin-a@example.invalid',now()),
@@ -8,9 +19,9 @@ insert into auth.users(id,email,email_confirmed_at) values
 
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"eeeeeeee-0000-4000-8000-0000000000e1","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin A','Loja A','Motos');
+select pg_temp.crm_bootstrap('Admin A','Loja A','Motos');
 select set_config('request.jwt.claims','{"sub":"ffffffff-0000-4000-8000-0000000000f1","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin B','Loja B','Motos');
+select pg_temp.crm_bootstrap('Admin B','Loja B','Motos');
 reset role;
 insert into public.crm_members
   select 'eeeeeeee-0000-4000-8000-0000000000e2', company_id, 'Atendente A', 'imp-member-a@example.invalid', 'member'

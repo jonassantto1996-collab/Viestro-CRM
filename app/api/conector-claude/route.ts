@@ -1,7 +1,7 @@
 import {serviceClient, sessionClient} from '@/lib/supabase/server';
 import {reply} from '@/lib/http';
 import {chaveConector} from '@/lib/mcp-chave.mjs';
-import {ehDono} from '@/lib/dono.mjs';
+import {ehSuperadmin} from '@/lib/superadmin';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     const db = await sessionClient();
     const {data: {user}} = await db.auth.getUser();
     if (!user) return reply({error: 'Faça login para continuar.'}, 401);
-    if (!ehDono(user.email, process.env.CRM_DONO_EMAILS)) return reply({error: 'Disponível só para a Viestro.'}, 403);
+    if (!(await ehSuperadmin(db, user))) return reply({error: 'Disponível só para a Viestro.'}, 403);
     const segredo = process.env.SUPABASE_SECRET_KEY;
     if (!segredo || process.env.CRM_MCP_DESLIGADO === '1') return reply({error: 'Conector desativado no servidor.'}, 503);
     const {data: empresas, error} = await serviceClient().from('crm_companies').select('id,name').order('name');

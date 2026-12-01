@@ -2,24 +2,28 @@ import {sessionClient} from '@/lib/supabase/server';
 import {reply,body,sameOrigin} from '@/lib/http';
 import {settingsValid} from '@/lib/validation';
 import {ehDono,manterModeloDoDono} from '@/lib/dono.mjs';
+import {ehSuperadmin} from '@/lib/superadmin';
 export const dynamic='force-dynamic';
 async function identity(db:any){const {data:{user}}=await db.auth.getUser();return user;}
 async function bootstrap(db:any,user:any,invite?:string){const m=user.user_metadata||{};const {error}=await db.rpc('crm_bootstrap',{p_name:m.name||user.email?.split('@')[0]||'Usuário',p_company:m.company||'Minha empresa',p_niche:m.niche||'Serviços',p_invite:invite||m.invite||null});if(error)throw error;}
-export async function GET(){try{const db=await sessionClient(),u=await identity(db);if(!u)return reply({user:null});await bootstrap(db,u);const {data:member,error:me}=await db.from('crm_members').select('*').eq('user_id',u.id).single();if(me)throw me;
+// Sem login = nada (a tela mostra só o login). Logado sem empresa (ex.: usuário de outro produto do Supabase) = sem acesso.
+export async function GET(){try{const db=await sessionClient(),u=await identity(db);if(!u)return reply({user:null});try{await bootstrap(db,u)}catch(e:any){if(/Acesso não liberado|não tem acesso ao CRM/.test(String(e?.message)))return reply({user:null,noAccess:true,email:u.email});throw e}const {data:member,error:me}=await db.from('crm_members').select('*').eq('user_id',u.id).single();if(me)throw me;
  const results=await Promise.all([db.from('crm_companies').select('*').eq('id',member.company_id).single(),db.from('crm_members').select('*').eq('company_id',member.company_id),db.from('crm_records').select('id,kind,data').eq('company_id',member.company_id).order('created_at',{ascending:false}).limit(1000),db.from('crm_channels').select('provider,label,enabled'),db.from('crm_jobs').select('id,status,attempts,created_at').order('created_at',{ascending:false}).limit(20)]);
  for(const r of results)if(r.error)throw r.error;const [co,ms,rs,ch,jobs]=results;const records=(rs.data||[]) as any[];
- return reply({user:{id:u.id,email:u.email,name:member.name,tenant:member.company_id,role:member.role,owner:ehDono(u.email,process.env.CRM_DONO_EMAILS)},company:co.data,members:(ms.data as any[]).map(m=>({...m,id:m.user_id})),leads:records.filter(r=>r.kind==='leads').map(r=>({...r.data,id:r.id})),campaigns:records.filter(r=>r.kind==='campaigns').map(r=>({...r.data,id:r.id})),tasks:records.filter(r=>r.kind==='tasks').map(r=>({...r.data,id:r.id})),activity:records.filter(r=>r.kind==='activity').slice(0,30).map(r=>({...r.data,id:r.id})),channels:ch.data,jobs:jobs.data,limited:records.length===1000});
+ return reply({user:{id:u.id,email:u.email,name:member.name,tenant:member.company_id,role:member.role,owner:await ehSuperadmin(db,u)},company:co.data,members:(ms.data as any[]).map(m=>({...m,id:m.user_id})),leads:records.filter(r=>r.kind==='leads').map(r=>({...r.data,id:r.id})),campaigns:records.filter(r=>r.kind==='campaigns').map(r=>({...r.data,id:r.id})),tasks:records.filter(r=>r.kind==='tasks').map(r=>({...r.data,id:r.id})),activity:records.filter(r=>r.kind==='activity').slice(0,30).map(r=>({...r.data,id:r.id})),channels:ch.data,jobs:jobs.data,limited:records.length===1000});
  }catch{return reply({error:'Não foi possível carregar sua empresa. Confira sua conexão e confirmação de e-mail.'},500)}}
 export async function POST(req:Request){try{
  if(!sameOrigin(req))return reply({error:'Origem inválida'},403);const b=await body(req),db=await sessionClient(),action=b.action;
  if(action==='login'||action==='register'){
   const email=String(b.email||'').trim().toLowerCase(),password=String(b.password||'');if(password.length<10||password.length>200||!email.includes('@'))return reply({error:'Informe e-mail e senha com pelo menos 10 caracteres.'},400);
   if(action==='register'){
-   if(!b.name?.trim()||(!b.invite&&!b.company?.trim()))return reply({error:'Informe seu nome e sua empresa.'},400);
+   // Cadastro só por convite: empresas e usuários novos são criados pela Viestro no painel.
+   if(!String(b.invite||'').trim())return reply({error:'O acesso é criado pela Viestro. Fale com a gente para receber seu login.'},403);
+   if(!b.name?.trim())return reply({error:'Informe seu nome.'},400);
    const {data,error}=await db.auth.signUp({email,password,options:{emailRedirectTo:`${process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}/auth/confirm`,data:{name:String(b.name).slice(0,120),company:String(b.company||'').slice(0,120),niche:String(b.niche||'Serviços').slice(0,120),invite:String(b.invite||'').slice(0,100)}}});
    if(error)return reply({error:'Não foi possível cadastrar. Verifique os dados ou tente novamente mais tarde.'},error.status===429?429:400);
    if(!data.session)return reply({ok:true,confirmation:true});if(data.user)await bootstrap(db,data.user,b.invite);
-  }else{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)return reply({error:'E-mail ou senha incorretos, ou e-mail ainda não confirmado.'},error.status===429?429:401);await bootstrap(db,data.user,b.invite);}
+  }else{const {data,error}=await db.auth.signInWithPassword({email,password});if(error)return reply({error:'E-mail ou senha incorretos, ou e-mail ainda não confirmado.'},error.status===429?429:401);try{await bootstrap(db,data.user,b.invite)}catch(e:any){if(!/Acesso não liberado|não tem acesso ao CRM/.test(String(e?.message)))throw e;await db.auth.signOut();return reply({error:'Seu acesso ainda não foi liberado. Fale com a Viestro.'},403)}}
   return reply({ok:true});
  }
  if(action==='recover'){await db.auth.resetPasswordForEmail(String(b.email||''),{redirectTo:`${process.env.NEXT_PUBLIC_SITE_URL||new URL(req.url).origin}/auth/confirm?next=recover`});return reply({ok:true,message:'Se o e-mail estiver cadastrado, você receberá instruções.'});}
