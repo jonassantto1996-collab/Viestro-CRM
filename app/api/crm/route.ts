@@ -2,6 +2,7 @@ import {sessionClient} from '@/lib/supabase/server';
 import {reply,body,sameOrigin} from '@/lib/http';
 import {settingsValid} from '@/lib/validation';
 import {agentePublico} from '@/lib/agente.mjs';
+import {lerTudo} from '@/lib/paginar.mjs';
 import {ehSuperadmin} from '@/lib/superadmin';
 export const dynamic='force-dynamic';
 async function identity(db:any){const {data:{user}}=await db.auth.getUser();return user;}
@@ -12,9 +13,15 @@ async function settingsDaEmpresa(db:any,companyId:string){const r=await db.rpc('
 async function bootstrap(db:any,user:any,invite?:string){const m=user.user_metadata||{};const {error}=await db.rpc('crm_bootstrap',{p_name:m.name||user.email?.split('@')[0]||'Usuário',p_company:m.company||'Minha empresa',p_niche:m.niche||'Serviços',p_invite:invite||m.invite||null});if(error)throw error;}
 // Sem login = nada (a tela mostra só o login). Logado sem empresa (ex.: usuário de outro produto do Supabase) = sem acesso.
 export async function GET(){try{const db=await sessionClient(),u=await identity(db);if(!u)return reply({user:null});try{await bootstrap(db,u)}catch(e:any){if(/Acesso não liberado|não tem acesso ao CRM/.test(String(e?.message)))return reply({user:null,noAccess:true,email:u.email});throw e}const {data:member,error:me}=await db.from('crm_members').select('*').eq('user_id',u.id).single();if(me)throw me;
- const results=await Promise.all([db.from('crm_companies').select('id,name,niche,created_at').eq('id',member.company_id).single(),db.from('crm_members').select('*').eq('company_id',member.company_id),db.from('crm_records').select('id,kind,data').eq('company_id',member.company_id).order('created_at',{ascending:false}).limit(1000),db.from('crm_channels').select('provider,label,enabled'),db.from('crm_jobs').select('id,status,attempts,created_at').order('created_at',{ascending:false}).limit(20)]);
- for(const r of results)if(r.error)throw r.error;const [co,ms,rs,ch,jobs]=results;const records=(rs.data||[]) as any[];const {settings}=await settingsDaEmpresa(db,member.company_id);
- return reply({user:{id:u.id,email:u.email,name:member.name,tenant:member.company_id,role:member.role,owner:await ehSuperadmin(db,u)},company:{...co.data,settings},members:(ms.data as any[]).map(m=>({...m,id:m.user_id})),leads:records.filter(r=>r.kind==='leads').map(r=>({...r.data,id:r.id})),campaigns:records.filter(r=>r.kind==='campaigns').map(r=>({...r.data,id:r.id})),tasks:records.filter(r=>r.kind==='tasks').map(r=>({...r.data,id:r.id})),activity:records.filter(r=>r.kind==='activity').slice(0,30).map(r=>({...r.data,id:r.id})),channels:ch.data,jobs:jobs.data,limited:records.length===1000});
+ // Registros por tipo: leads, tarefas e campanhas inteiros (em páginas de 1.000, o teto do Supabase por consulta);
+ // atividades só as 30 últimas. Antes vinha tudo numa consulta só de 1.000 e os leads antigos sumiam da tela.
+ const cid=member.company_id;
+ const porTipo=(kind:string,max:number)=>lerTudo((de:number,ate:number)=>db.from('crm_records').select('id,data').eq('company_id',cid).eq('kind',kind).order('created_at',{ascending:false}).order('id').range(de,ate),{max});
+ const results=await Promise.all([db.from('crm_companies').select('id,name,niche,created_at').eq('id',cid).single(),db.from('crm_members').select('*').eq('company_id',cid),db.from('crm_records').select('id,data').eq('company_id',cid).eq('kind','activity').order('created_at',{ascending:false}).limit(30),db.from('crm_channels').select('provider,label,enabled'),db.from('crm_jobs').select('id,status,attempts,created_at').order('created_at',{ascending:false}).limit(20)]);
+ for(const r of results)if(r.error)throw r.error;const [co,ms,act,ch,jobs]=results;
+ const MAX_LEADS=20000;const [leads,tasks,campaigns,{settings}]=await Promise.all([porTipo('leads',MAX_LEADS),porTipo('tasks',5000),porTipo('campaigns',1000),settingsDaEmpresa(db,cid)]);
+ const comId=(rows:any[])=>rows.map((r:any)=>({...r.data,id:r.id}));
+ return reply({user:{id:u.id,email:u.email,name:member.name,tenant:cid,role:member.role,owner:await ehSuperadmin(db,u)},company:{...co.data,settings},members:(ms.data as any[]).map(m=>({...m,id:m.user_id})),leads:comId(leads),campaigns:comId(campaigns),tasks:comId(tasks),activity:comId(act.data||[]),channels:ch.data,jobs:jobs.data,limited:leads.length>=MAX_LEADS});
  }catch{return reply({error:'Não foi possível carregar sua empresa. Confira sua conexão e confirmação de e-mail.'},500)}}
 export async function POST(req:Request){try{
  if(!sameOrigin(req))return reply({error:'Origem inválida'},403);const b=await body(req),db=await sessionClient(),action=b.action;
