@@ -639,3 +639,12 @@ h3+.temp-tag{margin:4px 0 0}
 .sa-tabs{margin-bottom:18px}
 .sa-members .agent-select{font-size:13px;height:38px}
 @media(max-width:900px){.sa-grid{grid-template-columns:1fr}.sa-members li{grid-template-columns:1fr 1fr}.sa-members li>div:first-child{grid-column:1/-1}}
+.sa-tabs{display:inline-flex}
+.sa-agent-bar{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:16px;margin-bottom:8px}
+.sa-agent-hint{margin:0 0 18px}
+.sa-versions{list-style:none;margin:0;padding:0}
+.sa-versions li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid #203047}
+.sa-versions strong{display:flex;align-items:center;gap:8px;font-size:14px}
+.sa-versions small{display:block;color:#7c93b0;margin-top:3px}
+@media(max-width:700px){.sa-agent-bar{grid-template-columns:1fr}}
+.sa-agent .settings-panel>h2{display:flex;align-items:center;gap:8px}

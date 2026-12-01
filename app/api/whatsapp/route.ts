@@ -199,7 +199,8 @@ export async function POST(req: Request) {
         const {data: member} = await db.from('crm_members').select('company_id').eq('user_id', user.id).maybeSingle();
         if (!member?.company_id) return reply({error: 'Usuário sem empresa.'}, 403);
         const [co, conv, msgs] = await Promise.all([
-          db.from('crm_companies').select('name,niche,settings').eq('id', member.company_id).single(),
+          // Configuração do agente: só o servidor lê (a sessão não enxerga mais a coluna settings).
+          serviceClient().from('crm_companies').select('name,niche,settings').eq('id', member.company_id).single(),
           db.from('wa_conversations').select('id,contact:wa_contacts(name)').eq('id', b.conversation).maybeSingle(),
           db.from('wa_messages').select('direction,message_type,body,transcript,transcript_status,provider_timestamp,created_at')
             .eq('conversation_id', b.conversation).order('created_at', {ascending: false}).limit(40),

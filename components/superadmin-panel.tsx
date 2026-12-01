@@ -3,6 +3,7 @@ import {useEffect, useState} from 'react';
 import {Building2, KeyRound, Plus, RefreshCw, Trash2, UserPlus, ShieldCheck} from 'lucide-react';
 import {toast} from 'sonner';
 import PasswordInput from '@/components/password-input';
+import SuperadminAgent from '@/components/superadmin-agent';
 
 // Painel Viestro (só superadmin): empresas e usuários de todas as empresas.
 // Papéis: admin = administrador da empresa (dono da loja); member = atendente.
@@ -18,7 +19,8 @@ async function chamar(b: any) {
 }
 const quando = (s: string | null) => s ? new Date(s).toLocaleDateString('pt-BR', {day: '2-digit', month: 'short', year: 'numeric'}) : 'nunca entrou';
 
-export default function SuperadminPanel({meuId, aba}: {meuId: string; aba?: React.ReactNode}) {
+export default function SuperadminPanel({meuId}: {meuId: string}) {
+  const [aba, setAba] = useState<'acessos' | 'agente'>('acessos');
   const [empresas, setEmpresas] = useState<Empresa[] | null>(null);
   const [novoUser, setNovoUser] = useState({company: '', name: '', email: '', role: 'member', password: ''});
   const [novaEmpresa, setNovaEmpresa] = useState({name: '', niche: ''});
@@ -41,8 +43,13 @@ export default function SuperadminPanel({meuId, aba}: {meuId: string; aba?: Reac
     finally { setOcupado(false); }
   }
 
+  const abas = <div className="seg sa-tabs" role="tablist" aria-label="Painel Viestro">
+    {([['acessos', 'Empresas e usuários'], ['agente', 'Agente de IA']] as const).map(([k, l]) =>
+      <button key={k} role="tab" aria-selected={aba === k} className={aba === k ? 'active' : ''} onClick={() => setAba(k)}>{l}</button>)}
+  </div>;
+  if (aba === 'agente') return <div className="sa-panel">{abas}{empresas ? <SuperadminAgent empresas={empresas}/> : <p className="muted">Carregando…</p>}</div>;
   return <div className="sa-panel">
-    {aba}
+    {abas}
     <div className="sa-grid">
       <section className="panel settings-panel">
         <h2><UserPlus size={18}/> Novo usuário</h2>

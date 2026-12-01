@@ -1,6 +1,7 @@
 import {serviceClient, sessionClient} from '@/lib/supabase/server';
 import {reply, body, sameOrigin} from '@/lib/http';
 import {ehSuperadmin} from '@/lib/superadmin';
+import {agenteValido} from '@/lib/agente.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const senhaOk = (s: unknown) => typeof s === 'string' && s.length >= 10 && s.length <= 200;
 const ERROS_DO_BANCO = ['Apenas a Viestro', 'Papel inválido', 'Informe o nome', 'Informe o nome da empresa', 'Empresa não encontrada', 'Usuário não encontrado',
-  'Este usuário já pertence a outra empresa', 'Você não pode remover o seu próprio acesso', 'Você não pode tirar o seu próprio acesso de administrador'];
+  'Este usuário já pertence a outra empresa', 'Você não pode remover o seu próprio acesso', 'Você não pode tirar o seu próprio acesso de administrador',
+  'Versão não encontrada', 'Configuração do agente inválida'];
 const msg = (e: any) => ERROS_DO_BANCO.find(m => String(e?.message || '').includes(m)) || 'Não foi possível concluir. Tente de novo.';
 
 async function sessao() {
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
     const s = await sessao();
     if (s.erro) return s.erro;
     const {db} = s;
-    const b = await body(req);
+    const b = await body(req, 80000); // o agente completo (base + roteiro + fotos) passa de 30 kB
     switch (b.action) {
       case 'create_company': {
         const {data, error} = await db.rpc('crm_admin_create_company', {p_name: String(b.name || '').slice(0, 120), p_niche: String(b.niche || '').slice(0, 120)});
@@ -89,6 +91,30 @@ export async function POST(req: Request) {
         if (error) return reply({error: 'Não foi possível trocar a senha.'}, 400);
         await db.rpc('crm_admin_log_password', {p_user: b.user});
         return reply({ok: true});
+      }
+      // ── Agente de IA (só aqui; a equipe da empresa não lê nem altera) ──
+      case 'agent_get': {
+        if (!UUID.test(String(b.company))) return reply({error: 'Dados inválidos'}, 400);
+        const {data, error} = await db.rpc('crm_admin_agent_get', {p_company: b.company});
+        if (error) return reply({error: msg(error)}, 400);
+        return reply(data);
+      }
+      case 'agent_save':
+      case 'agent_restore': {
+        if (!UUID.test(String(b.company))) return reply({error: 'Dados inválidos'}, 400);
+        let agente = b.agent, nota = String(b.note || '').slice(0, 200);
+        if (b.action === 'agent_restore') {
+          const {data: v, error} = await db.rpc('crm_admin_agent_version', {p_id: Number(b.version)});
+          if (error || !v) return reply({error: msg(error)}, 400);
+          if ((v as any).company_id !== b.company) return reply({error: 'Versão de outra empresa.'}, 400);
+          agente = (v as any).agent;
+          nota = `Restaurada a versão de ${new Date((v as any).saved_at).toLocaleString('pt-BR', {timeZone: 'America/Sao_Paulo'})}`;
+        }
+        // Mesma validação da tela antiga (tamanhos, horário, atendentes, telefones, fotos, modelo).
+        if (!agente || typeof agente !== 'object' || !agenteValido(agente)) return reply({error: 'Revise os campos do agente.'}, 400);
+        const {data, error} = await db.rpc('crm_admin_agent_save', {p_company: b.company, p_agent: agente, p_note: nota || null});
+        if (error) return reply({error: msg(error)}, 400);
+        return reply({ok: true, version: data});
       }
       default:
         return reply({error: 'Ação inválida'}, 400);
