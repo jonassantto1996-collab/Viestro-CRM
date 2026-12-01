@@ -14,7 +14,7 @@ CRM próprio da Viestro Assessoria, reaproveitável para qualquer nicho (clínic
 - Repositório GitHub: `Viestro-CRM` (antigo `vertice-crm`).
 
 ## Mapa
-- `app/page.tsx` — app inteiro do CRM num arquivo (linhas longas). Telas por `page==='…'`: Visão geral/Tráfego pago/Atividades (~l.63), Leads (~68), Funil (~69), Financeiro (~71), Automações (~72), Método Viestro (~73), Configurações (~74, `SettingsView` l.79). Tabela de leads: `leadTable` (l.58); exportar: `exportLeads` (l.56).
+- `app/page.tsx` — estado, carregamento (`load`), `save` (com a pergunta do Ganho), `submit`, `exportLeads`, `leadTable` e o esqueleto (menu, topo, filtros). Cada tela fica em `components/telas/`: `visao-geral`, `leads`, `funil`, `campanhas` (Tráfego pago), `atividades`, `automacoes`, `metodo`; janelas `form-modal` (lead novo/campanha/atividade/convite/senha), `lead-sheet` (ficha do lead), `ganho-dialog`. As telas recebem da página, por props, só o estado e as funções que usam (JSX igual ao de antes). Configurações em `components/settings-view.tsx`; peças pequenas em `components/crm-ui.tsx`.
 - `components/whatsapp-inbox.tsx` — caixa de entrada do WhatsApp. `components/whatsapp-metrics.tsx` — indicadores. `components/finance.tsx` — Financeiro.
 - `app/api/crm` — bootstrap/salvar/configurações/token (RPCs `crm_bootstrap`, `crm_save`, `crm_settings`, `crm_token`).
 - `app/api/finance` — `crm_finance_save` / `crm_finance_delete`.
@@ -96,6 +96,7 @@ CRM próprio da Viestro Assessoria, reaproveitável para qualquer nicho (clínic
 - 2026-10 — Primeira implantação planejada: clínica (reativação de pacientes antigos); manter o CRM genérico para outros nichos.
 
 ## Erros já resolvidos
+- 2026-12-01 — Ao separar telas do `page.tsx`: nome da página que também é global do navegador (`open` = `window.open`) não dá erro de TypeScript se esquecer de passar por prop e passaria a abrir janela → conferir nomes globais ao mover JSX para outro arquivo.
 - 2026-12-01 — `/api/crm` carregava só os 1.000 registros mais recentes (leads + tarefas + atividades juntos); a Regtech chegou a 879 com ~500/semana e os leads antigos iam sumir da tela → leads, tarefas e campanhas em páginas (`lerTudo`, até 20.000 leads), atividades só as 30 últimas. Rotas do webhook/WhatsApp com `maxDuration` 60 s cortavam agente + anexos + transcrição → 300 s em `vercel.json`. Next 16.3.4 tinha falha crítica (RCE em `next/og`, não usado) → 16.4.6. PR #16 entrou só com a Parte 1 (o commit da Parte 2 ficou no branch): conferir a `main` antes de aplicar migration que depende de código.
 - 2026-11-29 — Leads Ganho importados não têm `updated`: "tempo até o Ganho" dava 0 dia → só conta venda com `won_at` ou `updated`. Testes SQL locais: `service postgresql start`, esqueleto (roles anon/authenticated/service_role, auth.users/uid, extensions.pgcrypto, vault, cron, net) + migrations.
 - 2026-11-27 — "Conversas sem nome/número" da Regtech eram do conector do Claude: o Supabase devolve no máximo 1.000 linhas mesmo com `.limit(5000)` (Regtech tem 1.104 contatos) → `lerTudo` em páginas. O agente calado era regra (passagem/equipe respondeu), não falha. Achados junto: remarketing com o 9 duplicava contato (resposta vem sem o 9) e o número 1715 queimava tentativas com erro 131042 (pagamento da Meta).
