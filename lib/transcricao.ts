@@ -57,7 +57,7 @@ export async function transcreverPendentes(limite = 5) {
         form.append('model', process.env.CRM_TRANSCRICAO_MODELO || 'gpt-4o-mini-transcribe');
         form.append('language', 'pt');
         const r = await fetch('https://api.openai.com/v1/audio/transcriptions', {
-          method: 'POST', headers: {Authorization: `Bearer ${chave}`}, body: form, signal: AbortSignal.timeout(30_000),
+          method: 'POST', headers: {Authorization: `Bearer ${chave}`}, body: form, signal: AbortSignal.timeout(45_000), // a rota agora vai até 300 s (antes 60 s)
         });
         const d: any = await r.json().catch(() => null);
         if (!r.ok || typeof d?.text !== 'string') throw new Error(`openai ${r.status}`);
