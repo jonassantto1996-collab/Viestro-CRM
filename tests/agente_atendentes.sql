@@ -1,15 +1,26 @@
 -- Testes: divisão do lead quente entre atendentes (wa_agent_assign) com tarefa e resumo.
 -- Tudo roda numa transação e é desfeito no final. Nunca usa números reais.
 begin;
+-- Empresa de teste: o cadastro aberto acabou (20261201120000), então os testes criam a empresa e o admin direto.
+create function pg_temp.crm_bootstrap(p_name text, p_company text, p_niche text) returns uuid language plpgsql security definer set search_path = '' as $fx$
+declare tid uuid; em text;
+begin
+  select company_id into tid from public.crm_members where user_id = auth.uid();
+  if tid is not null then return tid; end if;
+  select email into em from auth.users where id = auth.uid();
+  insert into public.crm_companies(name, niche) values (p_company, p_niche) returning id into tid;
+  insert into public.crm_members values (auth.uid(), tid, p_name, em, 'admin');
+  return tid;
+end $fx$;
 
 insert into auth.users(id,email,email_confirmed_at) values
  ('cccccccc-0000-4000-8000-00000000a001','at-admin-a@example.invalid',now()),
  ('dddddddd-0000-4000-8000-00000000a002','at-admin-b@example.invalid',now());
 set local role authenticated;
 select set_config('request.jwt.claims','{"sub":"cccccccc-0000-4000-8000-00000000a001","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin A','Loja Atendentes Teste','Motos');
+select pg_temp.crm_bootstrap('Admin A','Loja Atendentes Teste','Motos');
 select set_config('request.jwt.claims','{"sub":"dddddddd-0000-4000-8000-00000000a002","role":"authenticated"}',true);
-select public.crm_bootstrap('Admin B','Loja B Atendentes','Motos');
+select pg_temp.crm_bootstrap('Admin B','Loja B Atendentes','Motos');
 reset role;
 
 update public.crm_companies set settings = settings || '{"wa_auto_lead":true,"agent":{"enabled":false,"name":"Assistente","tone":"acolhedor","knowledge":"","handoff":"","attendants":["Agna"]}}'

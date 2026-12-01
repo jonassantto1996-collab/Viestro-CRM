@@ -1,6 +1,6 @@
 import {serviceClient, sessionClient} from '@/lib/supabase/server';
 import {body, reply, sameOrigin} from '@/lib/http';
-import {ehDono} from '@/lib/dono.mjs';
+import {ehSuperadmin} from '@/lib/superadmin';
 import {chaveDoCaminho, corpoDoModelo, linkDeConexao, numeroDaLista} from '@/lib/wasapflow.mjs';
 import {modelosDaEquipe} from '@/lib/relatorio-diario.mjs';
 import {CAMPOS_CONTA, modelosDaPonte, ponte, type Conta} from '@/lib/wa-provedor';
@@ -16,7 +16,7 @@ async function dono() {
   const db = await sessionClient();
   const {data: {user}} = await db.auth.getUser();
   if (!user) return reply({error: 'Faça login para continuar.'}, 401);
-  if (!ehDono(user.email, process.env.CRM_DONO_EMAILS)) return reply({error: 'Disponível só para a Viestro.'}, 403);
+  if (!(await ehSuperadmin(db, user))) return reply({error: 'Disponível só para a Viestro.'}, 403);
   return null;
 }
 const erroDaPonte = (j: any, status: number) => String(j?.error?.code || `http_${status}`).slice(0, 40);
