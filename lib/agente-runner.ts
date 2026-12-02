@@ -7,6 +7,7 @@ import {agendarAlerta} from '@/lib/alertas-equipe';
 import {fotosParaEnviar, fotosJaEnviadas} from '@/lib/fotos-agente.mjs';
 import {anexosParaLer, situacaoDoAudio} from '@/lib/anexos-agente.mjs';
 import {carregarAnexos, gravarDescricoes, soltarAnexos} from '@/lib/anexos-ia';
+import {fichaDoCliente, dividirResposta, pausaDeDigitacao, quandoDaVisita} from '@/lib/agente-extra.mjs';
 
 // Modo automático do agente. Roda logo depois que uma mensagem do cliente chega (webhook)
 // e também no executor da fila. Quem decide se pode enviar é o banco (wa_agent_send), que
@@ -22,7 +23,7 @@ export async function algumaEmpresaNoAutomatico() {
 }
 
 type Db = ReturnType<typeof serviceClient>;
-async function lerConversa(db: Db, companyId: string, conversationId: string) {
+export async function lerConversa(db: Db, companyId: string, conversationId: string) {
   const [conv, msgs] = await Promise.all([
     db.from('wa_conversations').select('account_id,ad_referral,contact:wa_contacts(name,crm_lead_id,wa_id)').eq('id', conversationId).eq('company_id', companyId).single(),
     db.from('wa_messages').select('id,direction,message_type,body,media_id,transcript,transcript_status,provider_timestamp,created_at')
@@ -72,13 +73,27 @@ function origemDoAnuncio(r: any): string | null {
   return partes.length ? partes.join(' — ') : 'anúncio da Meta (sem título)';
 }
 
+// Ficha do lead para o agente: dados do CRM + último resumo de atendimento (tarefa de passagem).
+export async function memoriaDoCliente(db: Db, companyId: string, leadId: string | null) {
+  if (!leadId) return {ficha: '', lead: null as any};
+  const [{data: l}, {data: t}] = await Promise.all([
+    db.from('crm_records').select('data').eq('id', leadId).eq('company_id', companyId).eq('kind', 'leads').maybeSingle(),
+    db.from('crm_records').select('data').eq('company_id', companyId).eq('kind', 'tasks').eq('data->>leadId', leadId)
+      .eq('data->>source', 'agent_handoff').order('created_at', {ascending: false}).limit(1).maybeSingle(),
+  ]);
+  const lead = (l as any)?.data || null;
+  // O resumo começa com "WhatsApp: final 1234" (para a equipe); o agente não precisa disso.
+  const resumo = String((t as any)?.data?.notes || '').replace(/^WhatsApp: final \d+\s*/, '') || null;
+  return {ficha: fichaDoCliente(lead, {resumo}), lead};
+}
+
 export async function runAgent() {
   if (!process.env.ANTHROPIC_API_KEY) return {respondidas: 0, equipe: 0};
   const db = serviceClient();
   const {data: candidatas, error} = await db.rpc('wa_agent_candidates', {p_quiet_seconds: ESPERA_DIGITANDO_S, p_limit: 10});
   if (error) throw error;
   const empresas = new Map<string, any>();
-  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0, perfis = 0;
+  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0, perfis = 0, visitas = 0;
   for (const c of (candidatas || []) as {conversation_id: string; company_id: string; last_inbound_at: string}[]) {
     // Reserva a conversa para esta mensagem: se outra rodada já está pensando nela, pula (uma chamada à IA só).
     let lidos: string[] = []; // anexos reservados nesta rodada (soltos se a IA falhar)
@@ -121,17 +136,16 @@ export async function runAgent() {
       // Etapa atual do lead (se a conversa já está ligada a um lead), para o agente saber de onde avançar.
       const etapas: string[] = Array.isArray(empresa.settings?.stages) ? empresa.settings.stages : [];
       let etapaAtual: string | null = null;
-      if (leadId && agente.funnel) {
-        const {data: lead} = await db.from('crm_records').select('data').eq('id', leadId).eq('company_id', c.company_id).eq('kind', 'leads').maybeSingle();
-        etapaAtual = (lead as any)?.data?.stage || null;
-      }
+      // Memória: ficha do lead (perfil, compras, anotações) e o último resumo de passagem, na mensagem do usuário.
+      const {ficha, lead} = await memoriaDoCliente(db, c.company_id, leadId);
+      if (lead && agente.funnel) etapaAtual = lead.stage || null;
       // Imagens e documentos que o cliente acabou de mandar: o agente olha (uma vez; depois vale a descrição).
       const anexos = await carregarAnexos(db, conversa.accountId, anexosParaLer(mensagens));
       lidos = anexos.lidos;
       const sugestao = await sugerirResposta({
         empresa: empresa.name, nicho: empresa.niche, agente, contato: conversa.contato, mensagens, automatico: true,
         etapas, etapaAtual, criterios: Array.isArray(empresa.settings?.criteria) ? empresa.settings.criteria : [],
-        anexos: anexos.blocos, audio, origem: conversa.origem,
+        anexos: anexos.blocos, audio, origem: conversa.origem, ficha,
       });
       await gravarDescricoes(db, lidos, sugestao.descricao_anexos);
       lidos = [];
@@ -141,14 +155,27 @@ export async function runAgent() {
         sugestao.motivo_humano = 'Áudios do cliente não deram para ouvir';
       }
       const motivo = sugestao.motivo_humano || (sugestao.precisa_humano ? 'Pediu atendimento da equipe' : null);
+      // Mensagens mais humanas: até 3 partes curtas, a 2ª e a 3ª com pausa de digitação.
+      const partes = dividirResposta(sugestao.resposta);
       const {data: enviada, error: e} = await db.rpc('wa_agent_send', {
-        p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at, p_text: sugestao.resposta,
+        p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at, p_text: partes[0],
         p_handoff: sugestao.precisa_humano, p_reason: motivo,
         p_max_per_day: MAX_RESPOSTAS_DIA,
       });
       if (e) throw e;
       if (enviada) {
         respondidas++; if (sugestao.precisa_humano) equipe++;
+        for (let i = 1; i < partes.length; i++) {
+          await db.rpc('wa_agent_send_part', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at,
+            p_text: partes[i], p_part: i + 1, p_delay_s: pausaDeDigitacao(partes[i])}).then(() => null, () => null);
+        }
+        // Visita/test-drive combinada vira tarefa da equipe (uma por lead; remarcar atualiza).
+        if (sugestao.visita) {
+          const titulo = `🗓️ Visita · ${conversa.contato || lead?.name || 'cliente'} (${quandoDaVisita(sugestao.visita)})`;
+          const {data: visita} = await db.rpc('wa_agent_schedule_visit', {p_conversation: c.conversation_id, p_date: sugestao.visita.data,
+            p_period: sugestao.visita.periodo || null, p_time: sugestao.visita.horario || null, p_title: titulo}).then(r => r, () => ({data: null}));
+          if (visita) visitas++;
+        }
         // Fotos do catálogo logo depois do texto (o banco revalida: só link do catálogo, máx. 2, sem repetir).
         for (const foto of fotosParaEnviar(sugestao.fotos, agente, fotosJaEnviadas(mensagens))) {
           const {data: img} = await db.rpc('wa_agent_send_image', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at,
@@ -190,6 +217,6 @@ export async function runAgent() {
       await db.rpc('wa_agent_release', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at}).then(() => null, () => null);
     }
   }
-  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} perfil=${perfis} fotos=${fotosEnviadas}`);
+  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} perfil=${perfis} visitas=${visitas} fotos=${fotosEnviadas}`);
   return {respondidas, equipe};
 }

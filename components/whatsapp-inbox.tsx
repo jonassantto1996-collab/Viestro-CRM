@@ -144,6 +144,8 @@ const esperando = (c: any) => !!c?.last_inbound_at && (!c.last_outbound_at || c.
 
 // Estado do agente automático numa conversa (vem de wa_agent_state)
 const agentState = (c: any) => (Array.isArray(c?.agent) ? c.agent[0] : c?.agent) || null;
+// Copiloto (automático): a equipe está na conversa ou o agente não respondeu a última mensagem do cliente.
+const copiloto = (c: any) => agentPaused(c) || (!!c?.last_inbound_at && Date.now() - new Date(c.last_inbound_at).getTime() > 60_000);
 const agentPaused = (c: any) => { const s = agentState(c); return !!s?.paused_until && (s.paused_until === 'infinity' || new Date(s.paused_until) > new Date()); };
 
 export default function WhatsAppInbox({demo, members, me, onOpenLead, onLeadCreated, initialFilter, agent = false, agentMode = null}: Props) {
@@ -276,7 +278,9 @@ export default function WhatsAppInbox({demo, members, me, onOpenLead, onLeadCrea
     abertaRef.current = c.id;
     setSugestao(null);
     setText('');
-    if (agent && agentMode !== 'automatico' && esperando(c) && windowLeft(c.service_window_expires_at)) sugerir(c);
+    // Modo sugestão: sugere sempre. Automático: copiloto da equipe quando o agente não vai responder
+    // (passou para a equipe/pausado, ou o cliente espera há mais de 1 min sem resposta do agente).
+    if (agent && esperando(c) && windowLeft(c.service_window_expires_at) && (agentMode !== 'automatico' || copiloto(c))) sugerir(c);
     // No celular a conversa ocupa a tela inteira: rola até ela para o campo de resposta ficar visível.
     if (window.matchMedia('(max-width: 900px)').matches) requestAnimationFrame(() => rootRef.current?.scrollIntoView({block: 'start'}));
     if (!demo) setMessages([]);

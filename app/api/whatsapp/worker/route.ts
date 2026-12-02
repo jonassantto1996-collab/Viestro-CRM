@@ -1,6 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {reply} from '@/lib/http';
-import {drainEvents, drainOutbox} from '@/lib/whatsapp-worker';
+import {drainEvents, drainOutboxComPausas} from '@/lib/whatsapp-worker';
+import {rodarRetomadas, rodarLembretesDeVisita, rodarPosVenda} from '@/lib/agente-rotinas';
 import {runAgent} from '@/lib/agente-runner';
 import {transcreverPendentes} from '@/lib/transcricao';
 import {enviarAlertasPendentes, enviarRelatoriosDiarios, rodarRemarketing} from '@/lib/alertas-equipe';
@@ -22,10 +23,14 @@ export async function GET(req: Request) {
     const agente = await runAgent().catch(() => null);
     // Remarketing entra na fila antes do envio, para sair nesta mesma rodada.
     const remarketing = await rodarRemarketing().catch(() => null);
-    const outbox = await drainOutbox();
+    // Rotinas do agente (cada uma ligada por empresa): retomada em 24 h, lembrete de visita e pós-venda.
+    const retomadas = await rodarRetomadas().catch(() => null);
+    const lembretes = await rodarLembretesDeVisita().catch(() => null);
+    const posVenda = await rodarPosVenda().catch(() => null);
+    const outbox = await drainOutboxComPausas();
     const alertas = await enviarAlertasPendentes().catch(() => null);
     const relatorios = await enviarRelatoriosDiarios().catch(() => null);
-    return reply({events, audios, agente, remarketing, outbox, alertas, relatorios});
+    return reply({events, audios, agente, remarketing, retomadas, lembretes, posVenda, outbox, alertas, relatorios});
   } catch {
     return reply({error: 'Worker indisponível'}, 503);
   }

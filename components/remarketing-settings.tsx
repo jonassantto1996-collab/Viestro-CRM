@@ -13,7 +13,7 @@ type Resumo = {hoje: number; semana: number; mes: number; respostas: number; opt
 export default function RemarketingSettings({company, admin, demo, onSave}: {company: any; admin: boolean; demo: boolean; onSave: (c: any) => Promise<void> | void}) {
   const [r, setR] = useState<any>({...REMARKETING_PADRAO, ...(company.settings?.remarketing || {})});
   const [salvando, setSalvando] = useState(false);
-  const [painel, setPainel] = useState<{resumo: Resumo | null; envios: any[]} | null>(null);
+  const [painel, setPainel] = useState<{resumo: Resumo | null; envios: any[]; resultados?: {template_name: string; enviados: number; responderam: number; sairam: number; vendas: number}[]} | null>(null);
   const [carregando, setCarregando] = useState(false);
   useEffect(() => setR({...REMARKETING_PADRAO, ...(company.settings?.remarketing || {})}), [company]);
   const set = (patch: any) => setR((x: any) => ({...x, ...patch}));
@@ -26,7 +26,7 @@ export default function RemarketingSettings({company, admin, demo, onSave}: {com
       const res = await fetch('/api/whatsapp?view=remarketing', {cache: 'no-store'});
       const j = await res.json();
       if (!res.ok) throw new Error(j.error || 'Não foi possível carregar o remarketing.');
-      setPainel({resumo: j.resumo, envios: j.envios || []});
+      setPainel({resumo: j.resumo, envios: j.envios || [], resultados: j.resultados || []});
     } catch (e) { toast.error(e instanceof Error ? e.message : 'Não foi possível carregar o remarketing.'); }
     finally { setCarregando(false); }
   }
@@ -91,6 +91,14 @@ export default function RemarketingSettings({company, admin, demo, onSave}: {com
         <div><b>{s?.optouts ?? '–'}</b><span>pediram para sair (30 dias)</span></div>
         <div><b>{s?.fila ?? '–'}</b><span>na fila</span></div>
       </div>
+      {!!painel?.resultados?.length && <div className="remarketing-results">
+        <h3>Resultado por mensagem (90 dias)</h3>
+        <table><thead><tr><th>Modelo</th><th>Enviados</th><th>Responderam</th><th>Vendas</th><th>Saíram</th></tr></thead>
+          <tbody>{painel.resultados.map(r => <tr key={r.template_name}><td>{r.template_name}</td><td>{r.enviados}</td>
+            <td>{r.responderam} <small>({r.enviados ? Math.round(r.responderam / r.enviados * 100) : 0}%)</small></td>
+            <td>{r.vendas}</td><td>{r.sairam}</td></tr>)}</tbody></table>
+        <small>Venda = o lead do envio virou Ganho em até 45 dias depois. Use para manter as mensagens que vendem e trocar as que não respondem.</small>
+      </div>}
     </div>}
   </section>;
 }

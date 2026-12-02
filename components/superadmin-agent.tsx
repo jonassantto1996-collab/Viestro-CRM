@@ -1,6 +1,6 @@
 'use client';
 import {useEffect, useState} from 'react';
-import {History, RotateCcw} from 'lucide-react';
+import {History, RotateCcw, SearchX} from 'lucide-react';
 import {toast} from 'sonner';
 import AgentSettings from '@/components/agent-settings';
 
@@ -22,6 +22,8 @@ export default function SuperadminAgent({empresas}: {empresas: {id: string; name
   const [dados, setDados] = useState<Dados | null>(null);
   const [nota, setNota] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [lacunas, setLacunas] = useState<{dias: number; total: number; grupos: {tema: string; total: number; exemplos: string[]}[]} | null>(null);
+  const [dias, setDias] = useState(7);
 
   async function carregar(id = empresa) {
     if (!id) return;
@@ -29,6 +31,7 @@ export default function SuperadminAgent({empresas}: {empresas: {id: string; name
     try { setDados(await chamar({action: 'agent_get', company: id})); } catch (e: any) { toast.error(e.message); }
   }
   useEffect(() => { carregar(empresa); }, [empresa]);
+  useEffect(() => { if (!empresa) return; setLacunas(null); chamar({action: 'agent_gaps', company: empresa, days: dias}).then(setLacunas).catch(() => setLacunas({dias, total: 0, grupos: []})); }, [empresa, dias]);
 
   if (!empresas.length) return <p className="muted">Nenhuma empresa cadastrada.</p>;
   return <div className="sa-agent">
@@ -61,6 +64,16 @@ export default function SuperadminAgent({empresas}: {empresas: {id: string; name
             catch (e: any) { toast.error(e.message); } finally { setOcupado(false); }
           }}><RotateCcw size={15}/>Restaurar</button>}
         </li>)}</ul> : <p className="muted">Sem versões ainda. A primeira aparece ao salvar.</p>}
+      </section>
+      <section className="panel settings-panel">
+        <h2><SearchX size={18}/> O que o agente não soube resolver</h2>
+        <p>Cada vez que o agente passou a conversa para a equipe, com o motivo. Use para completar a base de conhecimento e o "Como vender".</p>
+        <div className="seg sa-tabs">{[7, 14, 30].map(d => <button key={d} className={dias === d ? 'active' : ''} onClick={() => setDias(d)}>{d} dias</button>)}</div>
+        {!lacunas ? <p className="muted">Carregando…</p> : !lacunas.total ? <p className="muted">Nenhuma passagem no período.</p> :
+          <ul className="sa-gaps">{lacunas.grupos.map(g => <li key={g.tema}>
+            <strong>{g.tema} <span className="counter">{g.total}</span></strong>
+            <ul>{g.exemplos.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          </li>)}</ul>}
       </section>
     </>}
   </div>;

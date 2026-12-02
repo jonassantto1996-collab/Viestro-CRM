@@ -2,6 +2,7 @@ import {serviceClient, sessionClient} from '@/lib/supabase/server';
 import {reply, body, sameOrigin} from '@/lib/http';
 import {ehSuperadmin} from '@/lib/superadmin';
 import {agenteValido} from '@/lib/agente.mjs';
+import {agruparLacunas} from '@/lib/agente-extra.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,6 +99,15 @@ export async function POST(req: Request) {
         const {data, error} = await db.rpc('crm_admin_agent_get', {p_company: b.company});
         if (error) return reply({error: msg(error)}, 400);
         return reply(data);
+      }
+      // O que o agente não soube resolver (passagens para a equipe), agrupado por tema.
+      case 'agent_gaps': {
+        if (!UUID.test(String(b.company))) return reply({error: 'Dados inválidos'}, 400);
+        const dias = [7, 14, 30].includes(Number(b.days)) ? Number(b.days) : 7;
+        const {data, error} = await db.rpc('crm_admin_agent_gaps', {p_company: b.company, p_days: dias});
+        if (error) return reply({error: msg(error)}, 400);
+        const itens = (data || []) as {reason: string | null}[];
+        return reply({dias, total: itens.length, grupos: agruparLacunas(itens.map(i => ({reason: i.reason || ''})))});
       }
       case 'agent_save':
       case 'agent_restore': {

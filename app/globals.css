@@ -648,3 +648,28 @@ h3+.temp-tag{margin:4px 0 0}
 .sa-versions small{display:block;color:#7c93b0;margin-top:3px}
 @media(max-width:700px){.sa-agent-bar{grid-template-columns:1fr}}
 .sa-agent .settings-panel>h2{display:flex;align-items:center;gap:8px}
+
+/* Simulador: partes da resposta e bateria de testes */
+.sim-msg .sim-parte{margin-top:6px}
+.sim-bateria{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-top:18px;border-top:1px solid #1d2c40;padding-top:14px}
+.sim-bateria h3{display:flex;align-items:center;gap:7px;font-size:15px;margin:0}
+.sim-bateria p{font-size:12.5px;color:#8ea2bd;margin:4px 0 0}
+.sim-resultados{margin-top:14px;display:grid;gap:8px}
+.sim-resultados details{border:1px solid #223249;border-radius:9px;padding:10px 12px;background:#0f1c2e}
+.sim-resultados summary{cursor:pointer;font-size:14px}
+.sim-resultados .ok{color:#6dccb0}.sim-resultados .falha{color:#f0a3ad}
+.sim-resultados ul{margin:8px 0 0;padding-left:18px;font-size:12.5px}
+.sim-resp{white-space:pre-line;font-size:13px;margin:6px 0;color:#d4e3f7}
+@media(max-width:700px){.sim-bateria{flex-direction:column;align-items:stretch}}
+.agent-extras{margin-top:18px;border-top:1px solid #1d2c40;padding-top:14px;display:grid;gap:10px}
+.agent-extras h3{margin:0;font-size:15px}
+.agent-extras small{display:block;color:#8ea2bd;font-size:12px;margin-top:-4px}
+.sa-gaps{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.sa-gaps>li{border:1px solid #223249;border-radius:9px;padding:10px 12px;background:#0f1c2e}
+.sa-gaps strong{display:flex;align-items:center;gap:8px;font-size:14px}
+.sa-gaps ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;color:#a9bdd7}
+.remarketing-results{margin-top:14px}
+.remarketing-results h3{font-size:14px;margin:0 0 8px}
+.remarketing-results table{width:100%;border-collapse:collapse;font-size:13px}
+.remarketing-results th,.remarketing-results td{text-align:left;padding:7px 8px;border-top:1px solid #1d2c40;height:auto!important}
+.remarketing-results small{display:block;color:#8ea2bd;margin-top:6px}
