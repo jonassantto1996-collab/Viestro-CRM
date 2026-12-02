@@ -71,7 +71,26 @@ export async function drainAllWithAgent() {
   if (automatico) {
     try { await runAgent(); } catch { console.error('[agente] rodada automática adiada'); }
   }
-  try { await drainOutbox(); } catch { console.error('WhatsApp: envios pendentes para a próxima rodada'); }
+  try { await drainOutboxComPausas(); } catch { console.error('WhatsApp: envios pendentes para a próxima rodada'); }
+}
+
+/**
+ * Envia a fila e, se houver partes de resposta com pausa de digitação (próximos ~12 s), espera e envia
+ * de novo, para a 2ª/3ª mensagem sair em segundos e não só no próximo minuto.
+ */
+export async function drainOutboxComPausas() {
+  let total = await drainOutbox();
+  const db = serviceClient();
+  for (let i = 0; i < 3; i++) {
+    const {data} = await db.from('wa_outbox').select('next_run').eq('status', 'pending')
+      .gt('next_run', new Date().toISOString()).lte('next_run', new Date(Date.now() + 12_000).toISOString())
+      .order('next_run', {ascending: true}).limit(1).maybeSingle();
+    if (!data) break;
+    await new Promise(r => setTimeout(r, Math.max(200, Date.parse((data as any).next_run) - Date.now() + 200)));
+    const r = await drainOutbox();
+    total = {sent: total.sent + r.sent, failed: total.failed + r.failed};
+  }
+  return total;
 }
 
 const TPL_NAME = /^[a-z0-9_]{1,512}$/;

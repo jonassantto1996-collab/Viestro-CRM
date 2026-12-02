@@ -81,7 +81,7 @@ export async function POST(req: Request) {
     }
 
     if (b.action === 'modelos') {
-      // Cria alerta_atendimento e relatorio_diario (UTILITY, pt_BR) em cada número do WasapFlow da empresa,
+      // Cria alerta_atendimento, relatorio_diario, remarketing e pós-venda (pt_BR) em cada número do WasapFlow da empresa,
       // só os que ainda não existem. A Meta aprova em até 24 h; o CRM sincroniza pelo webhook.
       const {data: contas} = await db.from('wa_accounts').select(CAMPOS_CONTA + ',phone_e164')
         .eq('company_id', empresa.id).eq('provider', 'wasapflow');

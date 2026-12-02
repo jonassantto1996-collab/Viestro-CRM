@@ -4,6 +4,7 @@ import {Bot, PenLine, ShieldCheck, Sparkles} from 'lucide-react';
 import {toast} from 'sonner';
 import {Switch} from '@/components/ui/switch';
 import {AGENTE_PADRAO, agenteValido, atendentesDoTexto, MAX_ATENDENTES} from '@/lib/agente.mjs';
+import {precosDoTexto, precosParaTexto, linkValido} from '@/lib/agente-extra.mjs';
 import {normalizarTelefone, telefoneValido} from '@/lib/alerta-atendente.mjs';
 
 const EXEMPLO = `Serviços e preços:
@@ -28,7 +29,8 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
   const [salvando, setSalvando] = useState(false);
   const [atendentes, setAtendentes] = useState<string>((company.settings?.agent?.attendants || []).join('\n'));
   const [telefones, setTelefones] = useState<Record<string, string>>(company.settings?.agent?.attendant_phones || {});
-  useEffect(() => { setA({...AGENTE_PADRAO, ...(company.settings?.agent || {})}); setAtendentes((company.settings?.agent?.attendants || []).join('\n')); setTelefones(company.settings?.agent?.attendant_phones || {}); }, [company]);
+  const [precos, setPrecos] = useState<string>(precosParaTexto(company.settings?.agent?.prices));
+  useEffect(() => { setA({...AGENTE_PADRAO, ...(company.settings?.agent || {})}); setAtendentes((company.settings?.agent?.attendants || []).join('\n')); setTelefones(company.settings?.agent?.attendant_phones || {}); setPrecos(precosParaTexto(company.settings?.agent?.prices)); }, [company]);
   const [numeros, setNumeros] = useState<{id: string; phone_e164: string; display_name?: string | null}[]>([]);
   useEffect(() => {
     if (demo) return;
@@ -51,6 +53,13 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
       // Dono de número e relatório só para quem continua na lista de atendentes.
       number_owners: Object.fromEntries(Object.entries(a.number_owners || {}).filter(([, n]) => nomes.includes(n as string))),
       daily_report: nomes.includes(a.daily_report) ? a.daily_report : ''};
+    // Tabela de preços (vazia = o agente segue passando preço para a equipe) e link de avaliação
+    const tabela = precosDoTexto(precos);
+    if (tabela.erros.length) { toast.error(`Confira a tabela de preços na linha ${tabela.erros[0]}: "Modelo; à vista; cartão; observação".`); return; }
+    if (tabela.lista.length) agente.prices = tabela.lista; else delete agente.prices;
+    if (!agente.card_terms?.free) delete agente.card_terms;
+    agente.review_url = String(agente.review_url || '').trim();
+    if (agente.review_url && !linkValido(agente.review_url)) { toast.error('O link de avaliação precisa começar com https://'); return; }
     const invalido = Object.entries(agente.attendant_phones).find(([, t]) => !telefoneValido(t as string));
     if (invalido) { toast.error(`Confira o WhatsApp de ${invalido[0]} (com DDD).`); return; }
     if (!agenteValido(agente)) {
@@ -143,6 +152,31 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
         </select>
         <small>No horário de fechar, a pessoa escolhida recebe no WhatsApp pessoal: conversas novas, leads quentes, passagens por atendente e atendimentos em aberto. Precisa do modelo "relatorio_diario" aprovado no número da loja.</small>
       </label>}
+      <div className="agent-extras">
+        <h3>Vendas e acompanhamento</h3>
+        <label className="agent-toggle"><Switch checked={!!a.followup} disabled={!admin} onCheckedChange={(v: boolean) => set({followup: v})}/>
+          <span>Retomar quem parou de responder (até 2 vezes em 24 h)</span></label>
+        <small>3 h depois da última mensagem do agente e 20 h depois da última do cliente, sempre dentro da janela de 24 h do WhatsApp (texto livre, sem custo de modelo). Nunca quando a equipe está na conversa, e o agente pode decidir não retomar se a conversa terminou.</small>
+        {a.store_hours && <><label className="agent-toggle"><Switch checked={!!a.after_hours} disabled={!admin} onCheckedChange={(v: boolean) => set({after_hours: v})}/>
+          <span>Com a loja fechada, o agente volta a atender</span></label>
+        <small>Fora do horário, responde mesmo nas conversas que a equipe pegou (se a equipe não falou nos últimos 30 min). Pausa manual na conversa sempre vale.</small></>}
+        <label className="agent-toggle"><Switch checked={!!a.post_sale} disabled={!admin} onCheckedChange={(v: boolean) => set({post_sale: v})}/>
+          <span>Pós-venda (2, 7 e 30 dias depois do Ganho)</span></label>
+        <small>Pergunta se chegou tudo bem, pede avaliação e lembra da revisão/indicação. Com a janela fechada usa os modelos pos_venda_chegada, pos_venda_avaliacao e pos_venda_indicacao (só se aprovados); sem modelo, pula.</small>
+        {a.post_sale && <label className="field"><span>Link de avaliação (Google)</span>
+          <input disabled={!admin} maxLength={300} placeholder="https://g.page/r/..." value={a.review_url || ''} onChange={e => set({review_url: e.target.value})}/></label>}
+        <label className="field"><span>Tabela de preços (opcional)</span>
+          <textarea disabled={!admin} rows={5} placeholder={'Um item por linha: Modelo; à vista; cartão; observação\nZUB L70; 8.990,00; 9.490,00; cor preta e branca'} value={precos} onChange={e => setPrecos(e.target.value)}/>
+          <small>Vazia = o agente continua passando preço para a equipe. Preenchida, ele informa esses valores e as parcelas sem juros calculadas pelo sistema. Desconto, troca e financiamento continuam com a equipe.</small></label>
+        <div className="form-row">
+          <label className="field"><span>Parcelas sem juros no cartão</span>
+            <input type="number" min={1} max={24} disabled={!admin} value={a.card_terms?.free || ''} placeholder="Ex.: 4"
+              onChange={e => { const n = Number(e.target.value); set({card_terms: n ? {free: n, max: Math.max(n, a.card_terms?.max || n)} : undefined}); }}/></label>
+          <label className="field"><span>Máximo de parcelas no cartão</span>
+            <input type="number" min={1} max={24} disabled={!admin || !a.card_terms?.free} value={a.card_terms?.max || ''} placeholder="Ex.: 12"
+              onChange={e => { const n = Number(e.target.value); if (a.card_terms?.free) set({card_terms: {free: a.card_terms.free, max: Math.max(a.card_terms.free, n || a.card_terms.free)}}); }}/></label>
+        </div>
+      </div>
       <ul className="agent-safety">
         <li><ShieldCheck size={14}/>Responde só com o que está na base de conhecimento.</li>
         <li><ShieldCheck size={14}/>Espera o cliente terminar de escrever antes de responder.</li>

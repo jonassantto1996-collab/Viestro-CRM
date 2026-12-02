@@ -38,7 +38,8 @@ test('três modelos MARKETING pt_BR, um por tentativa, com {{1}} e saída por SA
   assert.match(MODELOS_REMARKETING[0].text, /12x ou 4x sem juros/);
   // Entram no botão "Criar modelos da equipe" junto com os da equipe (que continuam UTILITY)
   const todos = modelosDaEquipe();
-  assert.deepEqual(todos.map(m => m.name), ['alerta_atendimento', 'relatorio_diario', 'remarketing_parcela', 'remarketing_economia', 'remarketing_ultima']);
+  assert.deepEqual(todos.map(m => m.name), ['alerta_atendimento', 'relatorio_diario', 'remarketing_parcela', 'remarketing_economia', 'remarketing_ultima',
+    'pos_venda_chegada', 'pos_venda_avaliacao', 'pos_venda_indicacao']); // pós-venda (02/12) entra no mesmo botão
   assert.equal(corpoDoModelo(todos[0]).category, 'UTILITY');
 });
 

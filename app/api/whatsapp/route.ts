@@ -3,6 +3,7 @@ import {sessionClient} from '@/lib/supabase/server';
 import {reply, body, sameOrigin} from '@/lib/http';
 import {drainOutbox, syncTemplates} from '@/lib/whatsapp-worker';
 import {serviceClient} from '@/lib/supabase/server';
+import {memoriaDoCliente} from '@/lib/agente-runner';
 import {CAMPOS_CONTA, marcarLida, type Conta} from '@/lib/wa-provedor';
 import {waMetrics} from '@/lib/whatsapp-metrics.mjs';
 import {lerAgente} from '@/lib/agente.mjs';
@@ -91,7 +92,9 @@ export async function GET(req: Request) {
       ]);
       if (resumo.error) throw resumo.error;
       if (envios.error) throw envios.error;
-      return reply({resumo: resumo.data, envios: envios.data || []});
+      // Resultado por modelo de mensagem, com vendas (lead virou Ganho até 45 dias depois). Sem a migration, fica vazio.
+      const resultados = await db.rpc('crm_remarketing_results', {p_days: 90}).then(r => r.error ? [] : r.data || [], () => []);
+      return reply({resumo: resumo.data, envios: envios.data || [], resultados});
     }
 
     if (view === 'accounts') {
@@ -201,7 +204,7 @@ export async function POST(req: Request) {
         const [co, conv, msgs] = await Promise.all([
           // Configuração do agente: só o servidor lê (a sessão não enxerga mais a coluna settings).
           serviceClient().from('crm_companies').select('name,niche,settings').eq('id', member.company_id).single(),
-          db.from('wa_conversations').select('id,contact:wa_contacts(name)').eq('id', b.conversation).maybeSingle(),
+          db.from('wa_conversations').select('id,contact:wa_contacts(name,crm_lead_id)').eq('id', b.conversation).maybeSingle(),
           db.from('wa_messages').select('direction,message_type,body,transcript,transcript_status,provider_timestamp,created_at')
             .eq('conversation_id', b.conversation).order('created_at', {ascending: false}).limit(40),
         ]);
@@ -212,7 +215,9 @@ export async function POST(req: Request) {
         const mensagens = (msgs.data || []).map(m => ({...m, at: m.provider_timestamp || m.created_at})).sort((x, y) => x.at.localeCompare(y.at));
         try {
           const contato = (conv.data as any).contact?.name || '';
-          const sugestao = await sugerirResposta({empresa: co.data.name, nicho: co.data.niche, agente, contato, mensagens});
+          // Memória do cliente também no copiloto (ficha do lead; a conversa já foi conferida pela sessão/RLS).
+          const {ficha} = await memoriaDoCliente(serviceClient(), member.company_id, (conv.data as any).contact?.crm_lead_id || null).catch(() => ({ficha: ''}));
+          const sugestao = await sugerirResposta({empresa: co.data.name, nicho: co.data.niche, agente, contato, mensagens, ficha});
           return reply({ok: true, sugestao});
         } catch (e) {
           return reply({error: e instanceof ErroAgente ? e.message : 'Não foi possível sugerir agora.'}, 502);
