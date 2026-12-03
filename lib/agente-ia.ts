@@ -9,6 +9,8 @@ export class ErroAgente extends Error {}
 type Entrada = {empresa: string; nicho: string; agente: Record<string, unknown>; contato: string; mensagens: {direction: string; message_type: string; body: string | null; transcript?: string | null; transcript_status?: string | null; at: string}[]; automatico?: boolean; etapas?: string[]; etapaAtual?: string | null; modelo?: string; criterios?: string[];
   // Imagens e documentos do cliente já no formato da API (blocos image/document), situação dos áudios e anúncio de origem.
   anexos?: unknown[]; audio?: string | null; origem?: string | null;
+  // A equipe está na conversa e não respondeu a última mensagem do cliente: o agente cobre.
+  equipe?: boolean;
   // Ficha do lead no CRM (memória) e instrução de retomada (cliente parou de responder).
   ficha?: string; retomada?: string};
 

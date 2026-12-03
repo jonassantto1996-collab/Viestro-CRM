@@ -72,6 +72,21 @@ export async function drainAllWithAgent() {
     try { await runAgent(); } catch { console.error('[agente] rodada automática adiada'); }
   }
   try { await drainOutboxComPausas(); } catch { console.error('WhatsApp: envios pendentes para a próxima rodada'); }
+  if (automatico) await cobrirEquipeNoTempo();
+}
+
+/**
+ * Equipe na conversa e sem responder: o banco libera o agente depois do tempo da equipe (team_timeout).
+ * Em vez de esperar o próximo minuto do relógio, espera esse tempo aqui (até 90 s, uma vez) e roda o agente
+ * de novo, para a resposta sair em ~45–60 s. A reserva no banco impede resposta dupla com o worker.
+ */
+async function cobrirEquipeNoTempo() {
+  const db = serviceClient();
+  const {data, error} = await db.rpc('wa_agent_cobertura_espera');
+  if (error || typeof data !== 'number' || data > 90) return; // sem a migration, nada para cobrir ou longe demais (o worker pega)
+  await new Promise(r => setTimeout(r, (data + 1) * 1000));
+  try { await runAgent(); } catch { console.error('[agente] rodada de cobertura adiada'); return; }
+  try { await drainOutboxComPausas(); } catch { console.error('WhatsApp: envios pendentes para a próxima rodada'); }
 }
 
 /**

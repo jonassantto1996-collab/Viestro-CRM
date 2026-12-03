@@ -3,7 +3,7 @@ import {useEffect, useState} from 'react';
 import {Bot, PenLine, ShieldCheck, Sparkles} from 'lucide-react';
 import {toast} from 'sonner';
 import {Switch} from '@/components/ui/switch';
-import {AGENTE_PADRAO, agenteValido, atendentesDoTexto, MAX_ATENDENTES} from '@/lib/agente.mjs';
+import {AGENTE_PADRAO, agenteValido, atendentesDoTexto, ESPERAS_DA_EQUIPE, MAX_ATENDENTES} from '@/lib/agente.mjs';
 import {precosDoTexto, precosParaTexto, linkValido} from '@/lib/agente-extra.mjs';
 import {normalizarTelefone, telefoneValido} from '@/lib/alerta-atendente.mjs';
 
@@ -157,6 +157,12 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
         <label className="agent-toggle"><Switch checked={!!a.followup} disabled={!admin} onCheckedChange={(v: boolean) => set({followup: v})}/>
           <span>Retomar quem parou de responder (até 2 vezes em 24 h)</span></label>
         <small>3 h depois da última mensagem do agente e 20 h depois da última do cliente, sempre dentro da janela de 24 h do WhatsApp (texto livre, sem custo de modelo). Nunca quando a equipe está na conversa, e o agente pode decidir não retomar se a conversa terminou.</small>
+        <label className="field"><span>Se a equipe não responder o cliente, o agente responde depois de</span>
+          <select disabled={!admin} value={a.team_timeout || 0} onChange={e => set({team_timeout: Number(e.target.value) || 0})}>
+            <option value={0}>Nunca (fica 12 h calado depois da equipe)</option>
+            {ESPERAS_DA_EQUIPE.map(n => <option key={n} value={n}>{n < 60 ? `${n} segundos` : `${n / 60} min`}</option>)}
+          </select>
+          <small>Vale quando alguém da equipe falou na conversa ou o agente passou o cliente para a equipe, e a mensagem nova do cliente ficou sem resposta. O agente responde o que está na base; preço, negociação e comprovante ele diz que o atendente já foi avisado e avisa de novo o dono do número (no máximo a cada 30 min). "Pausar agente" na conversa sempre vale.</small></label>
         {a.store_hours && <><label className="agent-toggle"><Switch checked={!!a.after_hours} disabled={!admin} onCheckedChange={(v: boolean) => set({after_hours: v})}/>
           <span>Com a loja fechada, o agente volta a atender</span></label>
         <small>Fora do horário, responde mesmo nas conversas que a equipe pegou (se a equipe não falou nos últimos 30 min). Pausa manual na conversa sempre vale.</small></>}

@@ -65,6 +65,8 @@ const ERRORS: Record<string, string> = {
 const SOURCE: Record<string, string> = {crm: 'Pelo CRM', app_echo: 'Pelo celular', agent: 'Agente', history_sync: '', api_inbound: ''};
 
 const initials = (s: string) => s.split(' ').filter(w => /^\p{L}/u.test(w)).map(p => p[0]).slice(0, 2).join('').toUpperCase();
+// Prévias antigas guardaram o tipo técnico da mensagem; mostra um texto que a equipe entende.
+const previaLegivel = (p?: string | null) => p === '[Mensagem do tipo unsupported]' ? '[Mensagem que não abre aqui — veja no celular]' : p;
 const contactName = (c: any) => c?.contact?.name || phone(c?.contact?.phone_e164) || (c?.contact ? 'Cliente (telefone oculto)' : 'Contato');
 function phone(p?: string) {
   const d = (p || '').replace(/\D/g, '');
@@ -468,7 +470,7 @@ export default function WhatsAppInbox({demo, members, me, onOpenLead, onLeadCrea
                 </span>
                 <span className="wa-item-preview">
                   {c.last_message_preview && lastWasMine(c) && <span className="wa-you"><CheckCheck size={13} />Você:</span>}
-                  {c.last_message_preview || 'Sem mensagens'}
+                  {previaLegivel(c.last_message_preview) || 'Sem mensagens'}
                 </span>
                 <span className="wa-item-tags">
                   {awaiting(c) && c.status !== 'resolved' && <span className="wa-tag awaiting">Aguardando resposta</span>}
@@ -518,7 +520,7 @@ export default function WhatsAppInbox({demo, members, me, onOpenLead, onLeadCrea
                 <Bot size={14} />
                 {agentPaused(selected)
                   ? <span>Agente pausado nesta conversa{agentState(selected)?.paused_reason ? `: ${agentState(selected).paused_reason}` : ''}.</span>
-                  : <span>O agente responde sozinho nesta conversa. Ele fica 12 h em silêncio se alguém da equipe responder.</span>}
+                  : <span>O agente responde sozinho nesta conversa. Se a equipe entrar e demorar a responder o cliente, ele volta a responder.</span>}
                 <button disabled={togglingAgent} onClick={() => toggleAgent(selected, !agentPaused(selected))}>
                   {agentPaused(selected) ? 'Reativar agente' : 'Pausar agente'}
                 </button>
