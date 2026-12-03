@@ -64,6 +64,12 @@ language sql stable security definer set search_path = '' as $$
     and (c.last_outbound_at is null or c.last_outbound_at < c.last_inbound_at)
     and c.last_inbound_at + make_interval(secs => crm_private.espera_da_equipe(co.settings->'agent')) > now()
     and c.last_inbound_at + make_interval(secs => crm_private.espera_da_equipe(co.settings->'agent')) <= now() + interval '2 minutes'
+    -- só conversas em que a equipe está (falou nas últimas 12 h ou recebeu a passagem); as outras o agente já responde na hora
+    and (exists (select 1 from public.wa_messages m where m.conversation_id = c.id and m.direction = 'outbound' and m.source in ('crm','app_echo')
+                   and coalesce(m.provider_timestamp, m.created_at) > now() - interval '12 hours')
+         or exists (select 1 from public.wa_agent_state s where s.conversation_id = c.id and s.paused_until > now()
+                      and s.paused_until <> 'infinity'::timestamptz
+                      and coalesce(s.paused_reason, '') not in ('Limite diário de respostas automáticas', 'Conversa de atendente da equipe')))
 $$;
 
 revoke all on function crm_private.espera_da_equipe(jsonb), crm_private.equipe_demorou(uuid, jsonb),

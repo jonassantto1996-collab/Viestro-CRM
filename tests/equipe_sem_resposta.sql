@@ -61,6 +61,10 @@ do $$ declare s int; begin
   if pg_temp.candidata('5594977771003') then raise exception 'Falha 3a: cobriu antes do tempo da equipe'; end if;
   s := public.wa_agent_cobertura_espera();
   if s is null or s not between 30 and 40 then raise exception 'Falha 3b: espera % (esperado ~35 s)', s; end if;
+  -- conversa nova sem a equipe: o agente responde na hora, ninguém espera os 45 s
+  perform pg_temp.entra('wamid.C3n', '5594977771033', 'Oi', interval '5 seconds');
+  if public.wa_agent_cobertura_espera() not between 30 and 40 then raise exception 'Falha 3d: conversa sem a equipe entrou na espera'; end if;
+  if not pg_temp.candidata('5594977771033') then raise exception 'Falha 3e: conversa normal deixou de ser do agente'; end if;
   -- a equipe respondeu a tempo: nada para cobrir
   perform pg_temp.equipe('wamid.E3b', '5594977771003', interval '1 second');
   if pg_temp.candidata('5594977771003') then raise exception 'Falha 3c: cobriu com a equipe respondendo'; end if;
