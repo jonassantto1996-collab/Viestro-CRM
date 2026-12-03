@@ -1,8 +1,8 @@
 import 'server-only';
 import {serviceClient} from '@/lib/supabase/server';
-import {lerAgente, respondeSozinho, quandoAvisar, MAX_RESPOSTAS_DIA} from '@/lib/agente.mjs';
+import {lerAgente, respondeSozinho, quandoAvisar, equipeNaConversa, MAX_RESPOSTAS_DIA} from '@/lib/agente.mjs';
 import {sugerirResposta, resumirConversa} from '@/lib/agente-ia';
-import {envioDoAlerta, deveAvisar, ehAtendente, telefoneDoAtendente, finalDoNumero, clienteComFinal} from '@/lib/alerta-atendente.mjs';
+import {envioDoAlerta, deveAvisar, deveCobrar, donoDoNumero, ehAtendente, telefoneDoAtendente, finalDoNumero, clienteComFinal} from '@/lib/alerta-atendente.mjs';
 import {agendarAlerta} from '@/lib/alertas-equipe';
 import {fotosParaEnviar, fotosJaEnviadas} from '@/lib/fotos-agente.mjs';
 import {anexosParaLer, situacaoDoAudio} from '@/lib/anexos-agente.mjs';
@@ -26,7 +26,7 @@ type Db = ReturnType<typeof serviceClient>;
 export async function lerConversa(db: Db, companyId: string, conversationId: string) {
   const [conv, msgs] = await Promise.all([
     db.from('wa_conversations').select('account_id,ad_referral,contact:wa_contacts(name,crm_lead_id,wa_id)').eq('id', conversationId).eq('company_id', companyId).single(),
-    db.from('wa_messages').select('id,direction,message_type,body,media_id,transcript,transcript_status,provider_timestamp,created_at')
+    db.from('wa_messages').select('id,direction,source,message_type,body,media_id,transcript,transcript_status,provider_timestamp,created_at')
       .eq('company_id', companyId).eq('conversation_id', conversationId).order('created_at', {ascending: false}).limit(40),
   ]);
   const mensagens = (msgs.data || []).filter(m => !IGNORAR.has(m.message_type))
@@ -66,6 +66,28 @@ async function passarParaAtendente(db: Db, empresa: string, agente: Record<strin
   }
 }
 
+// A equipe estava na conversa e não respondeu (o agente cobriu) e o assunto precisa dela: avisa de novo o
+// dono do número (ex.: Cleudo), no máximo a cada 30 min por conversa. O cliente nunca fica sem retorno.
+async function cobrarEquipe(db: Db, agente: Record<string, any>, conversationId: string, conversa: Awaited<ReturnType<typeof lerConversa>>,
+  atendente: string | null, motivo: string, quente: boolean) {
+  try {
+    const {data: ultimo} = await db.from('wa_team_alerts').select('created_at').eq('conversation_id', conversationId)
+      .order('created_at', {ascending: false}).limit(1).maybeSingle();
+    if (!deveCobrar({cobertura: true, precisaHumano: true, ultimoAlerta: (ultimo as any)?.created_at || null})) return false;
+    const {data: conta} = conversa.accountId
+      ? await db.from('wa_accounts').select('phone_e164').eq('id', conversa.accountId).maybeSingle() : {data: null};
+    const quem = donoDoNumero(agente, (conta as any)?.phone_e164) || atendente;
+    const telefone = telefoneDoAtendente(agente, quem);
+    if (!telefone) return false;
+    return await agendarAlerta(db, conversationId, telefone,
+      envioDoAlerta({atendente: quem, cliente: clienteComFinal(conversa.contato, conversa.waId), motivo: `sem resposta da equipe: ${motivo}`, quente}),
+      quandoAvisar(agente));
+  } catch {
+    console.error('[agente] equipe não foi avisada de novo', {conversa: conversationId});
+    return false;
+  }
+}
+
 // Anúncio de onde o cliente veio (Clique para WhatsApp), em uma linha para o pedido do agente.
 function origemDoAnuncio(r: any): string | null {
   if (!r || typeof r !== 'object') return null;
@@ -93,7 +115,7 @@ export async function runAgent() {
   const {data: candidatas, error} = await db.rpc('wa_agent_candidates', {p_quiet_seconds: ESPERA_DIGITANDO_S, p_limit: 10});
   if (error) throw error;
   const empresas = new Map<string, any>();
-  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0, perfis = 0, visitas = 0;
+  let respondidas = 0, equipe = 0, movidos = 0, atribuidos = 0, qualificados = 0, fotosEnviadas = 0, perfis = 0, visitas = 0, cobrancas = 0, coberturas = 0;
   for (const c of (candidatas || []) as {conversation_id: string; company_id: string; last_inbound_at: string}[]) {
     // Reserva a conversa para esta mensagem: se outra rodada já está pensando nela, pula (uma chamada à IA só).
     let lidos: string[] = []; // anexos reservados nesta rodada (soltos se a IA falhar)
@@ -111,7 +133,7 @@ export async function runAgent() {
 
       // Limite diário por conversa: passa para a equipe em vez de continuar conversando
       const hoje = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Sao_Paulo'}).format(new Date());
-      const {data: estado} = await db.from('wa_agent_state').select('day,replies_today').eq('conversation_id', c.conversation_id).maybeSingle();
+      const {data: estado} = await db.from('wa_agent_state').select('day,replies_today,paused_until').eq('conversation_id', c.conversation_id).maybeSingle();
       if (estado && estado.day === hoje && estado.replies_today >= MAX_RESPOSTAS_DIA) {
         const motivo = 'Limite diário de respostas automáticas';
         await db.rpc('wa_agent_pause', {p_conversation: c.conversation_id, p_reason: motivo});
@@ -141,11 +163,14 @@ export async function runAgent() {
       if (lead && agente.funnel) etapaAtual = lead.stage || null;
       // Imagens e documentos que o cliente acabou de mandar: o agente olha (uma vez; depois vale a descrição).
       const anexos = await carregarAnexos(db, conversa.accountId, anexosParaLer(mensagens));
+      // A equipe estava na conversa (falou há pouco ou recebeu a passagem) e não respondeu: o agente cobre.
+      // O banco só devolve essa conversa depois do tempo da equipe (settings.agent.team_timeout).
+      const cobertura = equipeNaConversa(mensagens, estado as any);
       lidos = anexos.lidos;
       const sugestao = await sugerirResposta({
         empresa: empresa.name, nicho: empresa.niche, agente, contato: conversa.contato, mensagens, automatico: true,
         etapas, etapaAtual, criterios: Array.isArray(empresa.settings?.criteria) ? empresa.settings.criteria : [],
-        anexos: anexos.blocos, audio, origem: conversa.origem, ficha,
+        anexos: anexos.blocos, audio, origem: conversa.origem, ficha, equipe: cobertura,
       });
       await gravarDescricoes(db, lidos, sugestao.descricao_anexos);
       lidos = [];
@@ -164,7 +189,7 @@ export async function runAgent() {
       });
       if (e) throw e;
       if (enviada) {
-        respondidas++; if (sugestao.precisa_humano) equipe++;
+        respondidas++; if (sugestao.precisa_humano) equipe++; if (cobertura) coberturas++;
         for (let i = 1; i < partes.length; i++) {
           await db.rpc('wa_agent_send_part', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at,
             p_text: partes[i], p_part: i + 1, p_delay_s: pausaDeDigitacao(partes[i])}).then(() => null, () => null);
@@ -202,11 +227,13 @@ export async function runAgent() {
         const quente = Boolean(sugestao.lead_quente || sugestao.temperatura === 'quente');
         // Só empresas com horário da loja ligado (Regtech) passam o lead quente sem o cliente pedir a equipe.
         if (sugestao.precisa_humano || (quente && agente.store_hours)) {
-          conversa.mensagens.push({id: '', media_id: null, transcript_status: null, direction: 'outbound', message_type: 'text', body: sugestao.resposta, transcript: null,
+          conversa.mensagens.push({id: '', media_id: null, transcript_status: null, source: 'agent', direction: 'outbound', message_type: 'text', body: sugestao.resposta, transcript: null,
             provider_timestamp: null, created_at: new Date().toISOString(), at: new Date().toISOString()});
           // Lead quente sem pedido de equipe: o agente continua e o dono do número é avisado (até 2 min com a loja aberta).
-          if (await passarParaAtendente(db, empresa.name, agente, c.conversation_id, motivo || (quente ? 'Lead quente: intenção de compra' : ''),
-            conversa, quente, !sugestao.precisa_humano)) atribuidos++;
+          const atendente = await passarParaAtendente(db, empresa.name, agente, c.conversation_id, motivo || (quente ? 'Lead quente: intenção de compra' : ''),
+            conversa, quente, !sugestao.precisa_humano);
+          if (atendente) atribuidos++;
+          if (cobertura && sugestao.precisa_humano && await cobrarEquipe(db, agente, c.conversation_id, conversa, atendente, motivo || 'pediu atendimento', quente)) cobrancas++;
         }
       }
     } catch {
@@ -217,6 +244,6 @@ export async function runAgent() {
       await db.rpc('wa_agent_release', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at}).then(() => null, () => null);
     }
   }
-  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} perfil=${perfis} visitas=${visitas} fotos=${fotosEnviadas}`);
+  if (respondidas || equipe) console.log(`[agente] automatico respondidas=${respondidas} equipe=${equipe} funil=${movidos} atendente=${atribuidos} qualificados=${qualificados} perfil=${perfis} visitas=${visitas} fotos=${fotosEnviadas} cobriu_equipe=${coberturas} cobrou_equipe=${cobrancas}`);
   return {respondidas, equipe};
 }
