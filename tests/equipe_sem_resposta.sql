@@ -34,7 +34,7 @@ $$;
 
 -- 1. Sem team_timeout (como antes): equipe falou → agente calado mesmo com o cliente esperando
 do $$ declare v uuid; begin
-  perform pg_temp.equipe('wamid.E1', '5594977771001', interval '3 minutes');
+  perform pg_temp.equipe('wamid.E1', '5594977771001', interval '13 minutes'); -- equipe cumprimentou e sumiu
   perform pg_temp.entra('wamid.C1', '5594977771001', 'Qual é o endereço pfv', interval '2 minutes');
   v := pg_temp.conv('5594977771001');
   if pg_temp.candidata('5594977771001') then raise exception 'Falha 1a: sem tempo configurado o agente não devia cobrir'; end if;
@@ -56,7 +56,7 @@ end $$;
 
 -- 3. Dentro do tempo da equipe: espera (e a função diz quanto falta)
 do $$ declare s int; begin
-  perform pg_temp.equipe('wamid.E3', '5594977771003', interval '2 minutes');
+  perform pg_temp.equipe('wamid.E3', '5594977771003', interval '15 minutes');
   perform pg_temp.entra('wamid.C3', '5594977771003', 'Quanto custa?', interval '10 seconds');
   if pg_temp.candidata('5594977771003') then raise exception 'Falha 3a: cobriu antes do tempo da equipe'; end if;
   s := public.wa_agent_cobertura_espera();
@@ -99,6 +99,36 @@ do $$ begin
   update public.crm_companies set settings = jsonb_set(settings, '{agent,team_timeout}', '"abc"') where id = (select company_id from fx);
   if crm_private.espera_da_equipe((select settings->'agent' from public.crm_companies where id = (select company_id from fx))) is not null then
     raise exception 'Falha 5d: texto aceito como tempo'; end if;
+end $$;
+
+-- 7. Equipe ativa (falou nos 10 min antes do cliente, ex.: gravando áudio): espera 3 min, não 45 s
+do $$ declare v uuid; s int; begin
+  update public.crm_companies set settings = jsonb_set(settings, '{agent,team_timeout}', '45') where id = (select company_id from fx);
+  perform pg_temp.equipe('wamid.E7', '5594977771007', interval '3 minutes');
+  perform pg_temp.entra('wamid.C7', '5594977771007', 'E a documentação?', interval '90 seconds');
+  if pg_temp.candidata('5594977771007') then raise exception 'Falha 7a: entrou com a equipe atendendo (90 s)'; end if;
+  s := crm_private.espera_efetiva(pg_temp.conv('5594977771007'), (select settings->'agent' from public.crm_companies where id = (select company_id from fx)));
+  if s is distinct from 180 then raise exception 'Falha 7b: espera % (esperado 180)', s; end if;
+  -- passados os 3 min sem a equipe voltar: o agente cobre (equipe falou 5 min atrás, cliente 200 s atrás)
+  perform pg_temp.equipe('wamid.E7b', '5594977771077', interval '5 minutes');
+  perform pg_temp.entra('wamid.C7b', '5594977771077', 'E a documentação?', interval '200 seconds');
+  if not pg_temp.candidata('5594977771077') then raise exception 'Falha 7c: equipe ativa e sumiu, agente não cobriu'; end if;
+  -- team_timeout maior que 3 min vale
+  update public.crm_companies set settings = jsonb_set(settings, '{agent,team_timeout}', '600') where id = (select company_id from fx);
+  if crm_private.espera_efetiva(pg_temp.conv('5594977771007'), (select settings->'agent' from public.crm_companies where id = (select company_id from fx))) is distinct from 600 then
+    raise exception 'Falha 7d: tempo maior da empresa não valeu'; end if;
+  update public.crm_companies set settings = jsonb_set(settings, '{agent,team_timeout}', '45') where id = (select company_id from fx);
+end $$;
+
+-- 8. Remarketing: atendente com ou sem o 9 nunca recebe
+do $$ declare e uuid := (select company_id from fx); v_lead uuid; v_k uuid; begin
+  update public.crm_companies set settings = jsonb_set(settings, '{agent,attendant_phones}', '{"Cleudo":"5594988885653"}') where id = e;
+  insert into public.crm_records (company_id, kind, data) values (e, 'leads',
+    jsonb_build_object('name','Cleudo','phone','','stage','Em contato','created', now() - interval '40 days')) returning id into v_lead;
+  v_k := crm_private.wa_contact(e, '559488885653', 'Cleudo'); -- chega sem o 9
+  update public.wa_contacts set crm_lead_id = v_lead where id = v_k;
+  if exists (select 1 from crm_private.wa_remarketing_elegiveis(e, now() + interval '30 days') x where x.lead_id = v_lead) then
+    raise exception 'Falha 8: remarketing para o atendente (número sem o 9)'; end if;
 end $$;
 
 -- 6. Funções internas fechadas; a espera só para o servidor

@@ -54,3 +54,27 @@ test('mensagem "unsupported" ganha texto que a equipe entende', () => {
   assert.equal(messageContent({type: 'unsupported'}).body, '[Mensagem que não abre aqui — veja no celular]');
   assert.equal(messageContent({type: 'poll'}).body, '[Mensagem do tipo poll]');
 });
+
+test('atendente reconhecido com e sem o 9 (cadastro com o 9, WhatsApp manda sem)', async () => {
+  const {ehAtendente, variantesBR} = await import('../lib/alerta-atendente.mjs');
+  const agente = {attendant_phones: {Cleudo: '5594988885653', Agna: '5594988881730'}};
+  assert.equal(ehAtendente(agente, '559488885653'), true);
+  assert.equal(ehAtendente(agente, '5594988885653'), true);
+  assert.equal(ehAtendente({attendant_phones: {X: '559488885653'}}, '5594988885653'), true);
+  assert.equal(ehAtendente(agente, '559488880000'), false);
+  assert.equal(ehAtendente(agente, null), false);
+  assert.deepEqual(variantesBR('5594988885653'), ['5594988885653', '559488885653']);
+  assert.deepEqual(variantesBR('14155550100'), ['14155550100']);
+});
+
+test('equipe ativa: falou nos 10 min antes da última mensagem do cliente; aí não cobra', async () => {
+  const {equipeAtiva} = await import('../lib/agente.mjs');
+  const {deveCobrar} = await import('../lib/alerta-atendente.mjs');
+  const cliente = {direction: 'inbound', at: ha(60)};
+  assert.equal(equipeAtiva([{direction: 'outbound', source: 'app_echo', at: ha(240)}, cliente]), true);
+  assert.equal(equipeAtiva([{direction: 'outbound', source: 'app_echo', at: ha(20 * 60)}, cliente]), false);
+  assert.equal(equipeAtiva([{direction: 'outbound', source: 'agent', at: ha(120)}, cliente]), false);
+  assert.equal(equipeAtiva([]), false);
+  assert.equal(deveCobrar({cobertura: true, precisaHumano: true, ultimoAlerta: null, equipeAtiva: true, agora}), false);
+  assert.equal(deveCobrar({cobertura: true, precisaHumano: true, ultimoAlerta: null, equipeAtiva: false, agora}), true);
+});
