@@ -5,7 +5,7 @@ import {toast} from 'sonner';
 import {Switch} from '@/components/ui/switch';
 import {AGENTE_PADRAO, agenteValido, atendentesDoTexto, ESPERAS_DA_EQUIPE, MAX_ATENDENTES} from '@/lib/agente.mjs';
 import {precosDoTexto, precosParaTexto, linkValido} from '@/lib/agente-extra.mjs';
-import {normalizarTelefone, telefoneValido} from '@/lib/alerta-atendente.mjs';
+import {MAX_INTERNOS, normalizarTelefone, numerosInternosDoTexto, telefoneValido} from '@/lib/alerta-atendente.mjs';
 
 const EXEMPLO = `Serviços e preços:
 - Consulta de avaliação: gratuita
@@ -30,7 +30,8 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
   const [atendentes, setAtendentes] = useState<string>((company.settings?.agent?.attendants || []).join('\n'));
   const [telefones, setTelefones] = useState<Record<string, string>>(company.settings?.agent?.attendant_phones || {});
   const [precos, setPrecos] = useState<string>(precosParaTexto(company.settings?.agent?.prices));
-  useEffect(() => { setA({...AGENTE_PADRAO, ...(company.settings?.agent || {})}); setAtendentes((company.settings?.agent?.attendants || []).join('\n')); setTelefones(company.settings?.agent?.attendant_phones || {}); setPrecos(precosParaTexto(company.settings?.agent?.prices)); }, [company]);
+  const [internos, setInternos] = useState<string>((company.settings?.agent?.internal_phones || []).join('\n'));
+  useEffect(() => { setA({...AGENTE_PADRAO, ...(company.settings?.agent || {})}); setAtendentes((company.settings?.agent?.attendants || []).join('\n')); setTelefones(company.settings?.agent?.attendant_phones || {}); setPrecos(precosParaTexto(company.settings?.agent?.prices)); setInternos((company.settings?.agent?.internal_phones || []).join('\n')); }, [company]);
   const [numeros, setNumeros] = useState<{id: string; phone_e164: string; display_name?: string | null}[]>([]);
   useEffect(() => {
     if (demo) return;
@@ -60,6 +61,11 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
     if (!agente.card_terms?.free) delete agente.card_terms;
     agente.review_url = String(agente.review_url || '').trim();
     if (agente.review_url && !linkValido(agente.review_url)) { toast.error('O link de avaliação precisa começar com https://'); return; }
+    // Números internos (loja e equipe): não viram lead nem tarefa e o agente não responde.
+    const lista = numerosInternosDoTexto(internos);
+    if (lista.erros.length) { toast.error(`Confira o número interno "${lista.erros[0]}" (com DDD).`); return; }
+    if (lista.lista.length > MAX_INTERNOS) { toast.error(`No máximo ${MAX_INTERNOS} números internos.`); return; }
+    if (lista.lista.length) agente.internal_phones = lista.lista; else delete agente.internal_phones;
     const invalido = Object.entries(agente.attendant_phones).find(([, t]) => !telefoneValido(t as string));
     if (invalido) { toast.error(`Confira o WhatsApp de ${invalido[0]} (com DDD).`); return; }
     if (!agenteValido(agente)) {
@@ -145,6 +151,10 @@ export default function AgentSettings({company, admin, demo, onSave}: {company: 
         </div>
         <small>Número pessoal do atendente (não o da loja). A cada passagem ele recebe no WhatsApp: "Novo atendimento esperando você no CRM", com 🔥 nos leads quentes. Só funciona depois que a Meta aprovar o modelo "alerta_atendimento" no número da loja. Vazio = só o aviso dentro do CRM.{numeros.length > 1 ? ' Atendente dono de um número da loja recebe todas as passagens das conversas daquele número; quem não tem número entra no revezamento.' : ''}</small>
       </div>}
+      <label className="field"><span>Números internos da empresa</span>
+        <textarea disabled={!admin} rows={3} placeholder={'Um por linha, com DDD. Ex.:\n(94) 99309-1715\n(94) 99208-6088'} value={internos} onChange={e => setInternos(e.target.value)}/>
+        <small>Números da loja e celulares da equipe. Mensagem vinda deles não vira lead nem tarefa, o agente não responde e o remarketing não envia. Os números conectados e o WhatsApp dos atendentes já contam sozinhos. Até {MAX_INTERNOS}.</small>
+      </label>
       {nomes.length > 0 && a.store_hours && <label className="field"><span>Relatório diário no fechamento</span>
         <select className="agent-select" disabled={!admin} value={nomes.includes(a.daily_report) ? a.daily_report : ''} onChange={e => set({daily_report: e.target.value})}>
           <option value="">Ninguém</option>

@@ -2,7 +2,7 @@ import 'server-only';
 import {serviceClient} from '@/lib/supabase/server';
 import {lerAgente, respondeSozinho, quandoAvisar, equipeNaConversa, equipeAtiva, MAX_RESPOSTAS_DIA} from '@/lib/agente.mjs';
 import {sugerirResposta, resumirConversa} from '@/lib/agente-ia';
-import {envioDoAlerta, deveAvisar, deveCobrar, donoDoNumero, ehAtendente, telefoneDoAtendente, finalDoNumero, clienteComFinal} from '@/lib/alerta-atendente.mjs';
+import {envioDoAlerta, deveAvisar, deveCobrar, donoDoNumero, ehInterno, telefoneDoAtendente, finalDoNumero, clienteComFinal} from '@/lib/alerta-atendente.mjs';
 import {agendarAlerta} from '@/lib/alertas-equipe';
 import {fotosParaEnviar, fotosJaEnviadas} from '@/lib/fotos-agente.mjs';
 import {anexosParaLer, situacaoDoAudio} from '@/lib/anexos-agente.mjs';
@@ -132,6 +132,14 @@ export async function runAgent() {
       const agente = lerAgente(empresa?.settings);
       if (!empresa || !respondeSozinho(agente)) continue;
 
+      const conversa = await lerConversa(db, c.company_id, c.conversation_id);
+      // Número interno (atendente respondendo o alerta, a outra loja, celular da equipe): não é cliente,
+      // o agente não responde nem passa para a equipe.
+      if (ehInterno(agente, conversa.waId)) {
+        await db.rpc('wa_agent_pause', {p_conversation: c.conversation_id, p_reason: 'Conversa de atendente da equipe'});
+        continue;
+      }
+
       // Limite diário por conversa: passa para a equipe em vez de continuar conversando
       const hoje = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Sao_Paulo'}).format(new Date());
       const {data: estado} = await db.from('wa_agent_state').select('day,replies_today,paused_until').eq('conversation_id', c.conversation_id).maybeSingle();
@@ -139,21 +147,15 @@ export async function runAgent() {
         const motivo = 'Limite diário de respostas automáticas';
         await db.rpc('wa_agent_pause', {p_conversation: c.conversation_id, p_reason: motivo});
         equipe++;
-        if (await passarParaAtendente(db, empresa.name, agente, c.conversation_id, motivo, await lerConversa(db, c.company_id, c.conversation_id))) atribuidos++;
+        if (await passarParaAtendente(db, empresa.name, agente, c.conversation_id, motivo, conversa)) atribuidos++;
         continue;
       }
 
-      const conversa = await lerConversa(db, c.company_id, c.conversation_id);
       const {mensagens, leadId} = conversa;
       // Áudio ainda transcrevendo (outra rodada está nele): responde na próxima, já com o texto.
       const audio = situacaoDoAudio(mensagens);
       if (audio === 'esperar') {
         await db.rpc('wa_agent_release', {p_conversation: c.conversation_id, p_inbound_at: c.last_inbound_at}).then(() => null, () => null);
-        continue;
-      }
-      // Atendente respondeu o alerta pelo WhatsApp: não é cliente, o agente não responde.
-      if (ehAtendente(agente, conversa.waId)) {
-        await db.rpc('wa_agent_pause', {p_conversation: c.conversation_id, p_reason: 'Conversa de atendente da equipe'});
         continue;
       }
       // Etapa atual do lead (se a conversa já está ligada a um lead), para o agente saber de onde avançar.
