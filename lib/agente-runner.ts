@@ -1,6 +1,6 @@
 import 'server-only';
 import {serviceClient} from '@/lib/supabase/server';
-import {lerAgente, respondeSozinho, quandoAvisar, equipeNaConversa, MAX_RESPOSTAS_DIA} from '@/lib/agente.mjs';
+import {lerAgente, respondeSozinho, quandoAvisar, equipeNaConversa, equipeAtiva, MAX_RESPOSTAS_DIA} from '@/lib/agente.mjs';
 import {sugerirResposta, resumirConversa} from '@/lib/agente-ia';
 import {envioDoAlerta, deveAvisar, deveCobrar, donoDoNumero, ehAtendente, telefoneDoAtendente, finalDoNumero, clienteComFinal} from '@/lib/alerta-atendente.mjs';
 import {agendarAlerta} from '@/lib/alertas-equipe';
@@ -73,7 +73,8 @@ async function cobrarEquipe(db: Db, agente: Record<string, any>, conversationId:
   try {
     const {data: ultimo} = await db.from('wa_team_alerts').select('created_at').eq('conversation_id', conversationId)
       .order('created_at', {ascending: false}).limit(1).maybeSingle();
-    if (!deveCobrar({cobertura: true, precisaHumano: true, ultimoAlerta: (ultimo as any)?.created_at || null})) return false;
+    if (!deveCobrar({cobertura: true, precisaHumano: true, ultimoAlerta: (ultimo as any)?.created_at || null,
+      equipeAtiva: equipeAtiva(conversa.mensagens)})) return false;
     const {data: conta} = conversa.accountId
       ? await db.from('wa_accounts').select('phone_e164').eq('id', conversa.accountId).maybeSingle() : {data: null};
     const quem = donoDoNumero(agente, (conta as any)?.phone_e164) || atendente;
